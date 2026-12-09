@@ -1,12 +1,15 @@
 // Disalin dari "RQC WORKLOAD CHECKLIST (FINAL).xlsx". Ubah di sini lalu jalankan
 // `pnpm db:seed`. Checklist yang sudah dibuat tidak ikut berubah.
+//
+// Morning Briefing (07.00-08.00) di Excel tidak punya kolom Follow SOP, jadi bukan point
+// dan tidak ada di sini; teksnya (MORNING_BRIEFING di @rqc/shared) hanya ditampilkan
+// sebagai catatan di web.
 import type { ActivityType } from '@rqc/shared';
 
 export interface TemplateActivity {
   code: string;
   title: string;
   type: ActivityType;
-  details?: string[];
 }
 
 export interface TemplateBlock {
@@ -16,10 +19,9 @@ export interface TemplateBlock {
   activities: TemplateActivity[];
 }
 
-const standard = (code: string, title: string, details?: string[]): TemplateActivity => ({
+const standard = (code: string, title: string): TemplateActivity => ({
   code,
   title,
-  details,
   type: 'STANDARD',
 });
 
@@ -30,23 +32,21 @@ const validation = (code: string, title: string): TemplateActivity => ({
 });
 
 const MOLD_CHECKS = [
-  standard('ASM-MOLD-BPM-HOT', 'Cek Mold BPM (Back Part Molding) Panas'),
-  standard('ASM-MOLD-BPM-COLD', 'Cek Mold BPM (Back Part Molding) Dingin'),
-  standard('ASM-MOLD-VAMP-HOT', 'Cek Mold Vamp Press - Panas'),
+  standard('ASM-MOLD-BPM-HOT-CODE', 'Cek Kode Mold BPM (Back Part Molding) - Panas sesuai SOP'),
+  standard(
+    'ASM-MOLD-BPM-HOT-TEMP',
+    'Cek Temperatur Mold BPM (Back Part Molding) - Panas sesuai SOP',
+  ),
+  standard('ASM-MOLD-BPM-COLD-CODE', 'Cek Kode Mold BPM (Back Part Molding) - Dingin sesuai SOP'),
+  standard(
+    'ASM-MOLD-BPM-COLD-TEMP',
+    'Cek Temperatur Mold BPM (Back Part Molding) - Dingin sesuai SOP',
+  ),
+  standard('ASM-MOLD-VAMP-HOT-CODE', 'Cek Kode Mold Vamp Press - Panas sesuai SOP'),
+  standard('ASM-MOLD-VAMP-HOT-TEMP', 'Cek Temperatur Mold Vamp Press - Panas sesuai SOP'),
 ];
 
 export const CHECKLIST_TEMPLATE: TemplateBlock[] = [
-  {
-    startTime: '07:00',
-    endTime: '08:00',
-    area: 'Morning Briefing',
-    activities: [
-      standard(
-        'BRIEFING',
-        'Morning Briefing & Roving QC menyiapkan MCS, BSOM and Swatch book, color window',
-      ),
-    ],
-  },
   { startTime: '08:00', endTime: '09:00', area: 'Area Assembling', activities: MOLD_CHECKS },
   {
     startTime: '09:00',
@@ -55,16 +55,23 @@ export const CHECKLIST_TEMPLATE: TemplateBlock[] = [
     activities: [
       standard(
         'CUT-MATERIAL',
-        'Roving QC mengecek material yang akan dipotong sudah OK checking dan sudah ditempel sticker',
+        'Roving QC mengecek Main material yang akan dipotong sudah OK checking dan sudah ditempel sticker',
       ),
-      standard('CUT-PROCESS', 'Roving QC mengecek proses Cutting sesuai dengan standar', [
+      standard(
+        'CUT-BOARD-ROTATE',
         'Cutting Board harus diputar setiap 2 jam sekali, setiap 4 jam dibalik sesuai SOP (merah, biru, kuning & hijau)',
-        'Permukaan cutting board harus rata dengan ketebalan minimal 2 cm',
-        'Meja kerataan sebelum digunakan dicek menggunakan waterpass untuk memastikan meja tidak miring',
-        'Cek cutting dies minimal 1 kali sehari atau saat pergantian model: sesuai pola/pattern dan tidak berkarat (WI Roving Cutting Dies PWI/QIP/P-02/IK-01)',
-        'Skiving & Buffing harus sesuai dengan BSOM',
-        'Hasil cutting tidak boleh berbulu (hairy), kotor, damage',
-      ]),
+      ),
+      standard('CUT-BOARD-FLAT', 'Permukaan cutting board harus rata dengan ketebalan minimal 2 cm'),
+      standard(
+        'CUT-TABLE-LEVEL',
+        'Meja kerataan sebelum digunakan dicek terlebih dahulu menggunakan waterpass untuk memastikan meja tidak miring',
+      ),
+      standard(
+        'CUT-DIES',
+        'Roving QC melakukan pengecekan cutting dies yang akan digunakan min. 1 kali dalam satu hari atau saat pergantian model, Cutting dies harus sesuai dengan pola/pattern, tidak berkarat. Mengacu kepada WI Roving Cutting Dies (PWI/QIP/P-02/IK-01)',
+      ),
+      standard('CUT-SKIVING', 'Skiving & Buffing harus sesuai dengan BSOM'),
+      standard('CUT-RESULT', 'Hasil cutting tidak boleh berbulu (hairy), kotor, damage'),
       validation('CUT-VALIDATION', 'Validasi hasil cutting 10 pcs'),
     ],
   },
@@ -74,21 +81,18 @@ export const CHECKLIST_TEMPLATE: TemplateBlock[] = [
     area: 'Proses Sewing',
     activities: [
       standard(
-        'SEW-INSPECTION',
-        'Roving QC melakukan inspeksi pada area sewing 2 kali sehari (sebelum dan sesudah istirahat)',
+        'SEW-NEEDLE',
+        'Roving QC mengecek jarum yang digunakan (Groz Beckert) sesuai SOP. Jenis jarum untuk Leather: Cutting Point dan jenis jarum untuk Synthetic: Round Point',
       ),
-      standard('SEW-NEEDLE', 'Roving QC mengecek jarum yang digunakan (Groz Beckert)'),
-      standard('SEW-NEEDLE-TYPE', 'Roving QC mengecek jenis jarum yang digunakan sesuai', [
-        'Leather: Cutting Point',
-        'Synthetic: Round Point',
-      ]),
-      standard('SEW-UPPER', 'Roving QC mengecek upper', [
-        'Setiap mesin stitching harus dilengkapi dengan needle guard',
-        'Jarak jahit (SPI) menyesuaikan standar spesifikasi proses dan model',
-        'Kunci jahitan 3 langkah',
-        'Tidak boleh ada jahit sambungan di area yang terbuka',
-        'Tidak boleh ada benang panjang dan jahitan kendor',
-      ]),
+      standard('SEW-THREAD', 'Roving QC mengecek jenis benang yang digunakan sesuai SOP'),
+      standard('SEW-NEEDLE-GUARD', 'Setiap mesin stitching harus dilengkapi dengan needle guard'),
+      standard(
+        'SEW-SPI',
+        'Jarak jahit (SPI) menyesuaikan dengan standar spesifikasi proses dan model',
+      ),
+      standard('SEW-LOCK-STITCH', 'Kunci jahitan 3 langkah'),
+      standard('SEW-OPEN-SEAM', 'Tidak boleh ada jahit sambungan di area yang terbuka'),
+      standard('SEW-LONG-THREAD', 'Tidak boleh ada benang panjang dan jahitan kendor'),
     ],
   },
   {

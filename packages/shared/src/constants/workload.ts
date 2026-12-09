@@ -31,3 +31,13 @@ export function defectAreaOf(checklistArea: string): string | null {
   }
   return null;
 }
+
+/**
+ * Morning Briefing di checklist Excel tidak punya kolom Follow SOP. Ini catatan
+ * pengingat, bukan point: tidak dinilai dan tidak dihitung.
+ */
+export const MORNING_BRIEFING = {
+  startTime: '07:00',
+  endTime: '08:00',
+  text: 'Morning Briefing & Roving QC menyiapkan MCS, BSOM and Swatch book, color window',
+} as const;

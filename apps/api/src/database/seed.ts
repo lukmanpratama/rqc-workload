@@ -21,7 +21,7 @@ try {
         const fields = {
           area: block.area,
           title: activity.title,
-          details: activity.details ?? [],
+          details: [],
           type: activity.type,
         };
         const [saved] = await tx

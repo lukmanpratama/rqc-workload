@@ -1,4 +1,10 @@
-import { type CellCheckDto, type ChecklistDto, type FactoryOption, formatCell } from '@rqc/shared';
+import {
+  type CellCheckDto,
+  type ChecklistDto,
+  type FactoryOption,
+  formatCell,
+  MORNING_BRIEFING,
+} from '@rqc/shared';
 import { useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
@@ -81,6 +87,12 @@ function CellSection({ cell }: { cell: CellCheckDto }) {
   return (
     <div className="space-y-3">
       <ProductionInfo cell={cell} readOnly={readOnly} />
+      <p className="bg-surface border-line text-muted rounded-xl border p-3 text-sm">
+        <span className="text-ink font-semibold">
+          {MORNING_BRIEFING.startTime} – {MORNING_BRIEFING.endTime}
+        </span>{' '}
+        {MORNING_BRIEFING.text}
+      </p>
       {cell.blocks.map((block) => (
         <TimeBlock
           key={block.startTime}
