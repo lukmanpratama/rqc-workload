@@ -24,9 +24,11 @@
     "db:import-users": "turbo run build --filter=@rqc/api && pnpm --filter @rqc/api db:import-users",
     "db:import-po": "turbo run build --filter=@rqc/api && pnpm --filter @rqc/api db:import-po",
     "db:import-defects": "turbo run build --filter=@rqc/api && pnpm --filter @rqc/api db:import-defects",
-    "db:create-admin": "turbo run build --filter=@rqc/api && pnpm --filter @rqc/api db:create-admin"
+    "db:create-admin": "turbo run build --filter=@rqc/api && pnpm --filter @rqc/api db:create-admin",
+    "test:e2e": "playwright test"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "turbo": "^2.11.14"
   }
 }
