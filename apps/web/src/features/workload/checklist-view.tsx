@@ -35,18 +35,15 @@ function RemoveCell({ cell }: { cell: CellCheckDto }) {
 
   if (!confirming) {
     return (
-      <button
-        type="button"
-        onClick={() => setConfirming(true)}
-        className="text-fail min-h-11 text-sm font-semibold"
-      >
-        Hapus {formatCell(cell.cellNumber)} dari checklist
-      </button>
+      <Button variant="outline" className="text-fail" onClick={() => setConfirming(true)}>
+        Hapus {formatCell(cell.cellNumber)}
+      </Button>
     );
   }
 
+  // Satu baris penuh di bawah daftar Cell.
   return (
-    <div className="bg-fail-soft rounded-xl p-3">
+    <div className="bg-fail-soft basis-full rounded-xl p-3">
       <p className="text-sm">
         Semua isian dan foto {formatCell(cell.cellNumber)} akan dihapus.
       </p>
@@ -95,7 +92,6 @@ function CellSection({ cell }: { cell: CellCheckDto }) {
           }
         />
       ))}
-      {!readOnly && <RemoveCell cell={cell} />}
       <SubmitCellPanel cell={cell} />
     </div>
   );
@@ -213,6 +209,7 @@ export function ChecklistView({
             Cell
           </Button>
         )}
+        {selected && !selected.submittedAt && <RemoveCell key={selected.id} cell={selected} />}
       </div>
 
       {adding && factories && (

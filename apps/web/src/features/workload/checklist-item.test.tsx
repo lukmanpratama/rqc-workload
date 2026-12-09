@@ -5,12 +5,17 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ChecklistItem } from './checklist-item';
 
-function renderItem(type: ActivityType, result: ChecklistItemDto['result']) {
+function renderItem(
+  type: ActivityType,
+  result: ChecklistItemDto['result'],
+  details: string[] = [],
+) {
   const item: ChecklistItemDto = {
     id: 'item-1',
     number: 1,
     title: 'Point uji',
-    details: [],
+    details,
+    detailResults: details.map(() => null),
     type,
     result,
     remarks: '',
@@ -42,6 +47,14 @@ describe('ChecklistItem', () => {
     expect(screen.getByText('Follow SOP')).toBeTruthy();
   });
 
+  it('setiap sub-point punya OK / NOT OK / NA sendiri', () => {
+    renderItem('STANDARD', null, ['Cutting board diputar', 'Permukaan rata']);
+
+    expect(screen.getAllByRole('group')).toHaveLength(2);
+    expect(screen.getByRole('group', { name: 'Follow SOP: Permukaan rata' })).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Follow SOP: Point uji' })).toBeNull();
+  });
+
   it('NOT OK validasi: form defect dan foto, tanpa remarks dan description', () => {
     renderItem('VALIDATION', 'NOT_OK');
 
@@ -65,10 +78,14 @@ describe('ChecklistItem', () => {
     expect(screen.queryByText('Defect Finding')).toBeNull();
   });
 
-  it('OK: remarks opsional', () => {
-    renderItem('VALIDATION', 'OK');
+  it.each([
+    ['STANDARD', 'OK'],
+    ['VALIDATION', 'OK'],
+    ['STANDARD', null],
+  ] as const)('%s hasil %s: tanpa remarks', (type, result) => {
+    renderItem(type, result);
 
-    expect(screen.getByLabelText('Remarks (opsional)')).toBeTruthy();
+    expect(screen.queryByLabelText(/Remarks/)).toBeNull();
     expect(screen.queryByText('Defect Finding')).toBeNull();
   });
 });

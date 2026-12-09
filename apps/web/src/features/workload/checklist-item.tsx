@@ -1,4 +1,5 @@
 import type { ActivityResult, ChecklistItemDto } from '@rqc/shared';
+import type { UpdateItemInput } from '@rqc/validation';
 
 import { SavedField } from '@/components/forms/saved-field';
 import { Badge } from '@/components/ui/badge';
@@ -14,6 +15,44 @@ const OPTIONS: { value: ActivityResult; label: string }[] = [
   { value: 'NA', label: 'NA' },
 ];
 
+const SELECTED: Record<ActivityResult, string> = {
+  OK: 'border-ok bg-ok text-white',
+  NOT_OK: 'border-fail bg-fail text-white',
+  NA: 'border-muted bg-muted text-white',
+};
+
+function FollowSop({
+  label,
+  value,
+  readOnly,
+  onSelect,
+}: {
+  label: string;
+  value: ActivityResult | null | undefined;
+  readOnly: boolean;
+  onSelect: (result: ActivityResult) => void;
+}) {
+  return (
+    <div role="group" aria-label={`Follow SOP: ${label}`} className="grid grid-cols-3 gap-2">
+      {OPTIONS.map((option) => (
+        <button
+          key={option.value}
+          type="button"
+          aria-pressed={value === option.value}
+          disabled={readOnly}
+          onClick={() => onSelect(option.value)}
+          className={cn(
+            'min-h-11 rounded-lg border text-sm font-semibold',
+            value === option.value ? SELECTED[option.value] : 'border-line bg-surface text-ink',
+          )}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function ChecklistItem({
   item,
   area,
@@ -24,73 +63,66 @@ export function ChecklistItem({
   area: string;
   readOnly: boolean;
 }) {
-  const setResult = useChecklistMutation((result: ActivityResult) =>
-    workloadApi.updateItem(item.id, { result }),
+  const setResult = useChecklistMutation(
+    (input: Pick<UpdateItemInput, 'result' | 'detail'>) => workloadApi.updateItem(item.id, input),
   );
   const setRemarks = useChecklistMutation((remarks: string) =>
     workloadApi.updateItem(item.id, { remarks }),
   );
 
   const isValidation = item.type === 'VALIDATION';
+  const hasDetails = item.details.length > 0;
   // Pilihan terlihat langsung, sebelum server menjawab.
-  const result = setResult.isPending ? setResult.variables : item.result;
-  const resultLabel = 'Follow SOP';
+  const pending = setResult.isPending ? setResult.variables : undefined;
+  const detailValue = (index: number) =>
+    pending?.detail?.index === index ? pending.detail.result : item.detailResults[index];
+  const result = hasDetails ? item.result : (pending?.result ?? item.result);
   const error = setResult.error ?? setRemarks.error;
-  // Sama dengan aturan server: NA dan NOT OK validasi tanpa remarks.
-  const defectsInstead = isValidation && result === 'NOT_OK';
-  const showRemarks = result !== 'NA' && !defectsInstead;
-  const remarksRequired = !isValidation && result === 'NOT_OK';
+  // Sama dengan aturan server: remarks hanya untuk NOT OK pada point standar.
+  const showRemarks = !isValidation && result === 'NOT_OK';
+  const started = item.result !== null || item.detailResults.some((value) => value !== null);
 
   return (
     <li className="space-y-3 py-4">
-      <div>
+      <div className="space-y-1">
         {isValidation && <Badge tone="info">Validation SOP</Badge>}
-        <h4 className="mt-1 font-semibold">
+        <h4 className="font-semibold">
           {item.number}. {item.title}
         </h4>
-        {item.details.length > 0 && (
-          <ul className="text-muted mt-1 list-disc space-y-1 pl-5 text-sm">
-            {item.details.map((detail) => (
-              <li key={detail}>{detail}</li>
-            ))}
-          </ul>
-        )}
+        <p className="text-muted text-xs">Follow SOP</p>
       </div>
 
-      <div>
-        <p className="text-muted mb-1 text-xs font-medium">{resultLabel}</p>
-        <div
-          role="group"
-          aria-label={`${resultLabel}: ${item.title}`}
-          className="grid grid-cols-3 gap-2"
-        >
-          {OPTIONS.map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              aria-pressed={result === option.value}
-              disabled={readOnly}
-              onClick={() => setResult.mutate(option.value)}
-              className={cn(
-                'min-h-11 rounded-lg border text-sm font-bold',
-                result === option.value
-                  ? 'border-accent bg-accent text-accent-ink'
-                  : 'border-line bg-surface text-ink',
-              )}
-            >
-              {option.label}
-            </button>
+      {hasDetails ? (
+        // Setiap sub-point dinilai sendiri; hasil point dihitung server.
+        <ol className="divide-line divide-y">
+          {item.details.map((detail, index) => (
+            <li key={detail} className="space-y-2 py-3 first:pt-0 last:pb-0">
+              <p className="text-sm">{detail}</p>
+              <FollowSop
+                label={detail}
+                value={detailValue(index)}
+                readOnly={readOnly}
+                onSelect={(value) => setResult.mutate({ detail: { index, result: value } })}
+              />
+            </li>
           ))}
-        </div>
-      </div>
+        </ol>
+      ) : (
+        <FollowSop
+          label={item.title}
+          value={result}
+          readOnly={readOnly}
+          onSelect={(value) => setResult.mutate({ result: value })}
+        />
+      )}
 
-      {showRemarks && (!readOnly || item.remarks) && (
+      {showRemarks && (
         <SavedField
-          label={remarksRequired ? 'Remarks' : 'Remarks (opsional)'}
-          required={remarksRequired}
+          label="Remarks"
+          required
           readOnly={readOnly}
           maxLength={1000}
-          placeholder="Tambahkan keterangan"
+          placeholder="Jelaskan temuan NOT OK"
           value={item.remarks}
           onSave={(remarks) => setRemarks.mutateAsync(remarks)}
         />
@@ -106,7 +138,7 @@ export function ChecklistItem({
         </p>
       )}
 
-      {!readOnly && item.result && item.issues.length > 0 && (
+      {!readOnly && started && item.issues.length > 0 && (
         <ul className="text-fail text-sm">
           {item.issues.map((issue) => (
             <li key={issue}>{issue}</li>

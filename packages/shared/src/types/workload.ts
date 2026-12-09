@@ -47,6 +47,9 @@ export interface ChecklistItemDto {
   title: string;
   details: string[];
   type: ActivityType;
+  /** Hasil per sub-point, urutannya sama dengan `details`. Kosong bila point tanpa sub-point. */
+  detailResults: (ActivityResult | null)[];
+  /** Untuk point dengan sub-point, dihitung server dari `detailResults`. */
   result: ActivityResult | null;
   remarks: string;
   findings: FindingDto[];

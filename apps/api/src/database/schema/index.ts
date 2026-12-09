@@ -174,6 +174,11 @@ export const checklistItems = pgTable(
     title: text().notNull(),
     details: jsonb().$type<string[]>().notNull().default([]),
     type: activityType().notNull(),
+    // Hasil per sub-point (urutan sama dengan details). result dihitung dari sini bila ada.
+    detailResults: jsonb('detail_results')
+      .$type<((typeof ACTIVITY_RESULTS)[number] | null)[]>()
+      .notNull()
+      .default([]),
     result: activityResult(),
     remarks: text().notNull().default(''),
   },

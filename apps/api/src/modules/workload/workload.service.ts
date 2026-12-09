@@ -44,7 +44,7 @@ import {
 } from '../../database/schema/index.js';
 import { FileStorageService } from '../file-storage/file-storage.service.js';
 import { ChecklistReader } from './checklist.reader.js';
-import { remarksAllowed, requiresDefect } from './item-issues.js';
+import { combineResults, remarksAllowed, requiresDefect } from './item-issues.js';
 
 interface Owner {
   checklistId: string;
@@ -296,6 +296,7 @@ export class WorkloadService {
             area: activity.area,
             title: activity.title,
             details: activity.details,
+            detailResults: activity.details.map(() => null),
             type: activity.type,
           })),
         );
@@ -427,24 +428,53 @@ export class WorkloadService {
 
   updateItem(userId: string, itemId: string, input: UpdateItemInput): Promise<ChecklistDto> {
     return this.mutate(userId, this.ofItem(itemId), async (tx) => {
-      const [item] = await tx
-        .update(checklistItems)
-        .set(input)
-        .where(eq(checklistItems.id, itemId))
-        .returning({ type: checklistItems.type, result: checklistItems.result });
+      const [current] = await tx
+        .select({
+          type: checklistItems.type,
+          details: checklistItems.details,
+          detailResults: checklistItems.detailResults,
+          result: checklistItems.result,
+          remarks: checklistItems.remarks,
+        })
+        .from(checklistItems)
+        .where(eq(checklistItems.id, itemId));
+      const { type, details, ...existing } = found(current);
+      const hasDetails = details.length > 0;
 
-      const { type, result } = found(item);
-      if (!remarksAllowed(type, result)) {
-        await tx.update(checklistItems).set({ remarks: '' }).where(eq(checklistItems.id, itemId));
+      let { detailResults, result } = existing;
+      if (input.detail) {
+        if (input.detail.index >= details.length) {
+          throw new UnprocessableEntityException('Sub-point tidak ditemukan');
+        }
+        detailResults = details.map((_, index) =>
+          index === input.detail!.index ? input.detail!.result : (detailResults[index] ?? null),
+        );
+        result = combineResults(detailResults);
+      } else if (input.result) {
+        if (hasDetails) {
+          throw new UnprocessableEntityException('Pilih hasil untuk setiap sub-point');
+        }
+        result = input.result;
       }
 
+      const remarks = input.remarks ?? existing.remarks;
+      await tx
+        .update(checklistItems)
+        .set({
+          detailResults,
+          result,
+          // Remarks yang tidak berlaku untuk hasil ini dikosongkan.
+          remarks: remarksAllowed(type, result) ? remarks : '',
+        })
+        .where(eq(checklistItems.id, itemId));
+
       // Form defect langsung tersedia begitu point validasi dinyatakan NOT OK.
-      if (input.result && requiresDefect(type, result)) {
-        const [existing] = await tx
+      if ((input.result || input.detail) && requiresDefect(type, result)) {
+        const [findingCount] = await tx
           .select({ value: count() })
           .from(validationFindings)
           .where(eq(validationFindings.checklistItemId, itemId));
-        if (!existing?.value) {
+        if (!findingCount?.value) {
           await tx.insert(validationFindings).values({ checklistItemId: itemId });
         }
       }

@@ -21,13 +21,22 @@ export const poSearchQuerySchema = z.object({
   q: z.string().trim().max(30).default(''),
 });
 
+/** `result` untuk point tanpa sub-point; `detail` untuk satu sub-point. */
 export const updateItemSchema = z
   .object({
     result: z.enum(ACTIVITY_RESULTS).optional(),
+    detail: z
+      .object({ index: z.int().min(0).max(50), result: z.enum(ACTIVITY_RESULTS) })
+      .optional(),
     remarks: text(1000).optional(),
   })
-  .refine((value) => value.result !== undefined || value.remarks !== undefined, {
-    message: 'Tidak ada perubahan',
+  .refine(
+    (value) =>
+      value.result !== undefined || value.detail !== undefined || value.remarks !== undefined,
+    { message: 'Tidak ada perubahan' },
+  )
+  .refine((value) => !(value.result && value.detail), {
+    message: 'Pilih hasil point atau sub-point, tidak keduanya',
   });
 
 export const updateFindingSchema = z.object({

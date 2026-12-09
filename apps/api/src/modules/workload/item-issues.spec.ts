@@ -1,7 +1,7 @@
 import { defectAreaOf, poCellCode } from '@rqc/shared';
 import { describe, expect, it } from 'vitest';
 
-import { type IssueInput, itemIssues, remarksAllowed } from './item-issues.js';
+import { combineResults, type IssueInput, itemIssues, remarksAllowed } from './item-issues.js';
 
 const item = (patch: Partial<IssueInput>): IssueInput => ({
   type: 'STANDARD',
@@ -36,12 +36,28 @@ describe('itemIssues', () => {
   });
 });
 
+describe('sub-point', () => {
+  it('hasil point dihitung dari semua sub-point', () => {
+    expect(combineResults(['OK', null])).toBeNull();
+    expect(combineResults(['OK', 'NA'])).toBe('OK');
+    expect(combineResults(['OK', 'NOT_OK', 'NA'])).toBe('NOT_OK');
+    expect(combineResults(['NA', 'NA'])).toBe('NA');
+  });
+
+  it('meminta sub-point yang belum dipilih', () => {
+    expect(itemIssues(item({ result: null, detailResults: ['OK', null, null] }))).toEqual([
+      'Pilih hasil untuk 2 sub-point',
+    ]);
+  });
+});
+
 describe('remarksAllowed', () => {
-  it('tidak untuk NA dan NOT OK validasi', () => {
+  it('hanya untuk NOT OK pada point standar', () => {
+    expect(remarksAllowed('STANDARD', 'NOT_OK')).toBe(true);
+    expect(remarksAllowed('STANDARD', 'OK')).toBe(false);
     expect(remarksAllowed('STANDARD', 'NA')).toBe(false);
     expect(remarksAllowed('VALIDATION', 'NOT_OK')).toBe(false);
-    expect(remarksAllowed('STANDARD', 'NOT_OK')).toBe(true);
-    expect(remarksAllowed('VALIDATION', 'OK')).toBe(true);
+    expect(remarksAllowed('VALIDATION', 'OK')).toBe(false);
   });
 });
 

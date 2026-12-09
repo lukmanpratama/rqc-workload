@@ -106,6 +106,7 @@ export class ChecklistReader {
           title: item.title,
           details: item.details,
           type: item.type,
+          detailResults: item.detailResults,
           result: item.result,
           remarks: item.remarks,
           findings: itemFindings,
