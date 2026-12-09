@@ -5,6 +5,7 @@ import { UnavailablePage } from '@/components/feedback/unavailable-page';
 import { LoginPage } from '@/features/auth/login-page';
 import { ProfilePage } from '@/features/auth/profile-page';
 import { RequireAuth } from '@/features/auth/require-auth';
+import { ResetPasswordPage } from '@/features/auth/reset-password-page';
 import { HomePage } from '@/features/dashboard/home-page';
 import { ChecklistDetailPage } from '@/features/history/checklist-detail-page';
 import { HistoryPage } from '@/features/history/history-page';
@@ -12,6 +13,7 @@ import { WorkloadPage } from '@/features/workload/workload-page';
 
 export const router = createBrowserRouter([
   { path: 'login', element: <LoginPage /> },
+  { path: 'reset-password', element: <ResetPasswordPage /> },
   {
     element: <RequireAuth />,
     children: [

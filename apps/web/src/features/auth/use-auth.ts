@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AuthUser } from '@rqc/shared';
-import type { LoginInput } from '@rqc/validation';
+import type { LoginInput, ResetPasswordInput } from '@rqc/validation';
 
 import { ApiError, apiRequest } from '@/lib/api-client';
 
@@ -35,6 +35,13 @@ export function useLogin() {
       queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== 'auth' });
       queryClient.setQueryData(ME_KEY, user);
     },
+  });
+}
+
+export function useResetPassword() {
+  return useMutation({
+    mutationFn: (input: ResetPasswordInput) =>
+      apiRequest('/auth/reset-password', { method: 'POST', body: JSON.stringify(input) }),
   });
 }
 

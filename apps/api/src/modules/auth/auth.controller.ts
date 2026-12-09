@@ -1,7 +1,12 @@
 import { Body, Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { AuthUser } from '@rqc/shared';
-import { type LoginInput, loginSchema } from '@rqc/validation';
+import {
+  type LoginInput,
+  loginSchema,
+  type ResetPasswordInput,
+  resetPasswordSchema,
+} from '@rqc/validation';
 import type { Request, Response } from 'express';
 
 import { ResponseMessage } from '../../common/decorators/response-message.decorator.js';
@@ -30,6 +35,17 @@ export class AuthController {
     const user = await this.authService.verifyCredentials(body, request.ip ?? 'unknown');
     await this.sessions.start(user.id, response);
     return user;
+  }
+
+  @Public()
+  @Post('reset-password')
+  @HttpCode(200)
+  @ResponseMessage('Password berhasil diganti')
+  async resetPassword(
+    @Body(new ZodValidationPipe(resetPasswordSchema)) body: ResetPasswordInput,
+    @Req() request: Request,
+  ): Promise<void> {
+    await this.authService.resetPassword(body, request.ip ?? 'unknown');
   }
 
   @Public()
