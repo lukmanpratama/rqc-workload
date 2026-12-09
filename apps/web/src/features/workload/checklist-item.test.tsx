@@ -60,7 +60,7 @@ describe('ChecklistItem', () => {
 
     expect(screen.getByText('Defect Finding')).toBeTruthy();
     expect(screen.getByLabelText('Upload Photo')).toBeTruthy();
-    expect(screen.getByLabelText(/Defect Name/)).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: /Defect Name/ })).toBeTruthy();
     expect(screen.queryByLabelText(/Remarks/)).toBeNull();
     expect(screen.queryByText(/Description/)).toBeNull();
   });

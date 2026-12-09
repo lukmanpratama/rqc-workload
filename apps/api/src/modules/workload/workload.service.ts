@@ -10,7 +10,6 @@ import {
   type ChecklistDto,
   type ChecklistSummaryDto,
   type DefectOptionDto,
-  defectAreaOf,
   MAX_FINDINGS_PER_ITEM,
   MAX_PHOTOS_PER_FINDING,
   type PoOptionDto,
@@ -518,26 +517,8 @@ export class WorkloadService {
   ): Promise<ChecklistDto> {
     return this.mutate(userId, this.ofFinding(findingId), async (tx) => {
       if (Object.values(input).every((value) => value === undefined)) return;
-
-      if (input.defectName) {
-        const [item] = await tx
-          .select({ area: checklistItems.area })
-          .from(validationFindings)
-          .innerJoin(checklistItems, eq(checklistItems.id, validationFindings.checklistItemId))
-          .where(eq(validationFindings.id, findingId));
-        const area = defectAreaOf(found(item).area);
-        const [known] = await tx
-          .select({ id: defectMasters.id })
-          .from(defectMasters)
-          .where(
-            and(
-              eq(defectMasters.name, input.defectName),
-              area ? eq(defectMasters.area, area) : undefined,
-            ),
-          );
-        if (!known) throw new UnprocessableEntityException('Defect tidak ada di master defect');
-      }
-
+      // Nama defect biasanya dari master, tetapi RQC boleh mencatat defect baru
+      // yang belum ada di master.
       await tx.update(validationFindings).set(input).where(eq(validationFindings.id, findingId));
     });
   }

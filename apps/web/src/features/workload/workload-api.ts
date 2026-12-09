@@ -61,9 +61,11 @@ export function usePoOptions(cellCheckId: string, query: string, enabled: boolea
   });
 }
 
+export const workloadKeys = { defects: ['workload', 'defects'] as const };
+
 export function useDefectOptions() {
   return useQuery({
-    queryKey: ['workload', 'defects'],
+    queryKey: workloadKeys.defects,
     queryFn: async ({ signal }) =>
       (await apiRequest<DefectOptionDto[]>('/workload/defects', { signal })).data,
     staleTime: 30 * 60_000,
