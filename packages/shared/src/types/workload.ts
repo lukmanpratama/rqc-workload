@@ -1,13 +1,5 @@
 import type { ActivityResult, ActivityType } from '../enums/activity.js';
 import type { ChecklistStatus } from '../enums/checklist.js';
-import type { UserRole } from '../enums/user-role.js';
-
-export interface AuthUser {
-  id: string;
-  nik: string;
-  name: string;
-  role: UserRole;
-}
 
 export interface FactoryOption {
   id: number;

@@ -31,6 +31,9 @@ export const users = pgTable('users', {
   name: text().notNull(),
   role: userRole().notNull(),
   passwordHash: text('password_hash').notNull(),
+  // Default true: password dari import atau reset dianggap sementara.
+  mustChangePassword: boolean('must_change_password').notNull().default(true),
+  passwordChangedAt: timestamp('password_changed_at', { withTimezone: true }),
   isActive: boolean('is_active').notNull().default(true),
   createdAt: createdAt(),
 });

@@ -2,13 +2,15 @@
 //   pnpm db:import-users "D:\DATA USER QDMS.xlsx" [--reset-password]
 // User yang sudah ada diperbarui nama dan rolenya; passwordnya hanya diganti
 // bila memakai --reset-password. Isi password tidak pernah ditampilkan.
+// Password dari file selalu sementara: pemiliknya wajib menggantinya saat login.
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 import { USER_ROLES, type UserRole } from '@rqc/shared';
+import { inArray } from 'drizzle-orm';
 
 import { hashPassword } from '../modules/auth/password.js';
-import { users } from './schema/index.js';
+import { sessions, users } from './schema/index.js';
 import { connect } from './seed/connect.js';
 import { readFirstSheet } from './seed/xlsx-reader.js';
 
@@ -76,15 +78,25 @@ try {
   }
 
   await db.transaction(async (tx) => {
+    const ids: string[] = [];
     for (const user of prepared) {
       const { name, role, passwordHash } = user;
-      await tx
+      const [row] = await tx
         .insert(users)
-        .values(user)
+        .values({ ...user, mustChangePassword: true })
         .onConflictDoUpdate({
           target: users.nik,
-          set: resetPassword ? { name, role, passwordHash } : { name, role },
-        });
+          set: resetPassword
+            ? { name, role, passwordHash, mustChangePassword: true }
+            : { name, role },
+        })
+        .returning({ id: users.id });
+      if (row) ids.push(row.id);
+    }
+
+    // Password lama tidak berlaku lagi, jadi sesi yang sedang aktif ikut dicabut.
+    if (resetPassword && ids.length > 0) {
+      await tx.delete(sessions).where(inArray(sessions.userId, ids));
     }
   });
 

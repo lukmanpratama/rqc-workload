@@ -55,7 +55,10 @@ database dan session secret acak. File yang sudah ada tidak diubah.
 | Swagger (non-production) | http://localhost:3001/api/docs |
 | PostgreSQL | 127.0.0.1:5432, database `rqc_workload_db` |
 
-Login memakai NIK dan password dari data yang di-import.
+Login memakai NIK dan password dari data yang di-import. Password itu sementara:
+saat pertama masuk, setiap pengguna wajib membuat password baru sebelum bisa mengisi
+checklist. Pengguna yang lupa password diberi password sementara baru dengan
+`pnpm db:reset-password <NIK>`.
 
 ## Perintah
 
@@ -72,6 +75,7 @@ Login memakai NIK dan password dari data yang di-import.
 | `pnpm db:studio` | Drizzle Studio (khusus API) |
 | `pnpm db:seed` | Factory dan master checklist |
 | `pnpm db:import-users "<file.xlsx>"` | Import user (lihat `docs/DATABASE.md`) |
+| `pnpm db:reset-password <NIK>` | Password sementara baru untuk satu user |
 | `pnpm db:seed:dev` | Akun uji khusus development |
 
 ## Mengubah port

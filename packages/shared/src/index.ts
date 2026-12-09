@@ -4,4 +4,5 @@ export * from './enums/activity.js';
 export * from './enums/checklist.js';
 export * from './enums/user-role.js';
 export type * from './types/api-response.js';
+export type * from './types/auth.js';
 export type * from './types/workload.js';
