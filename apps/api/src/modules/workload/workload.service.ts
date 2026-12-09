@@ -9,8 +9,12 @@ import { ConfigService } from '@nestjs/config';
 import {
   type ChecklistDto,
   type ChecklistSummaryDto,
+  type DefectOptionDto,
+  defectAreaOf,
   MAX_FINDINGS_PER_ITEM,
   MAX_PHOTOS_PER_FINDING,
+  type PoOptionDto,
+  poCellCode,
   type TodayDto,
 } from '@rqc/shared';
 import type {
@@ -20,7 +24,7 @@ import type {
   UpdateFindingInput,
   UpdateItemInput,
 } from '@rqc/validation';
-import { and, asc, count, desc, eq, gte, inArray, lte } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, inArray, isNull, like, lte, sql } from 'drizzle-orm';
 
 import { PaginatedResult } from '../../common/paginated-result.js';
 import type { Env } from '../../config/env.validation.js';
@@ -32,16 +36,23 @@ import {
   checklistItems,
   dailyCellChecks,
   dailyChecklists,
+  defectMasters,
   defectPhotos,
   factories,
+  poMasters,
   validationFindings,
 } from '../../database/schema/index.js';
 import { FileStorageService } from '../file-storage/file-storage.service.js';
 import { ChecklistReader } from './checklist.reader.js';
-import { requiresDefect } from './item-issues.js';
+import { remarksAllowed, requiresDefect } from './item-issues.js';
 
-/** Menemukan checklist pemilik suatu data anak, atau 404. */
-type Locate = (tx: Transaction) => Promise<string>;
+interface Owner {
+  checklistId: string;
+  cellCheckId: string;
+}
+
+/** Menemukan checklist dan Cell pemilik suatu data anak, atau 404. */
+type Locate = (tx: Transaction) => Promise<Owner>;
 
 function found<T>(row: T | undefined): T {
   // Data milik orang lain dan data yang tidak ada sengaja tidak dibedakan.
@@ -134,29 +145,59 @@ export class WorkloadService {
     return new PaginatedResult(summaries, page, limit, total?.value ?? 0);
   }
 
-  /** Mengunci checklist agar perubahan tidak balapan dengan submit. */
-  private async lockDraft(tx: Transaction, userId: string, checklistId: string): Promise<void> {
+  /** Mengunci checklist milik pengguna agar perubahan tidak balapan dengan pengiriman. */
+  private async lockChecklist(tx: Transaction, userId: string, checklistId: string): Promise<void> {
     const [checklist] = await tx
-      .select({ status: dailyChecklists.status })
+      .select({ id: dailyChecklists.id })
       .from(dailyChecklists)
       .where(and(eq(dailyChecklists.id, checklistId), eq(dailyChecklists.userId, userId)))
       .for('update');
+    found(checklist);
+  }
 
-    if (found(checklist).status !== 'DRAFT') {
-      throw new ConflictException('Checklist sudah dikirim dan tidak dapat diubah');
+  /** Mengunci checklist lalu memastikan Cell belum dikirim. */
+  private async lockCell(tx: Transaction, userId: string, owner: Owner): Promise<void> {
+    await this.lockChecklist(tx, userId, owner.checklistId);
+
+    const [cell] = await tx
+      .select({ submittedAt: dailyCellChecks.submittedAt })
+      .from(dailyCellChecks)
+      .where(eq(dailyCellChecks.id, owner.cellCheckId));
+    if (found(cell).submittedAt) {
+      throw new ConflictException('Cell sudah dikirim dan tidak dapat diubah');
     }
+  }
+
+  /** Checklist terkirim bila semua Cell-nya sudah dikirim. */
+  private async refreshStatus(tx: Transaction, checklistId: string): Promise<void> {
+    const [open] = await tx
+      .select({ value: count() })
+      .from(dailyCellChecks)
+      .where(
+        and(eq(dailyCellChecks.dailyChecklistId, checklistId), isNull(dailyCellChecks.submittedAt)),
+      );
+    const allSent = !open?.value;
+
+    await tx
+      .update(dailyChecklists)
+      .set(
+        allSent
+          ? { status: 'SUBMITTED', submittedAt: new Date() }
+          : { status: 'DRAFT', submittedAt: null },
+      )
+      .where(eq(dailyChecklists.id, checklistId));
   }
 
   private async mutate(
     userId: string,
     locate: Locate,
-    action: (tx: Transaction) => Promise<void>,
+    action: (tx: Transaction, owner: Owner) => Promise<void>,
   ): Promise<ChecklistDto> {
     const checklistId = await this.db.transaction(async (tx) => {
-      const id = await locate(tx);
-      await this.lockDraft(tx, userId, id);
-      await action(tx);
-      return id;
+      const owner = await locate(tx);
+      await this.lockCell(tx, userId, owner);
+      await action(tx, owner);
+      return owner.checklistId;
     });
 
     return this.getOne(userId, checklistId);
@@ -165,21 +206,21 @@ export class WorkloadService {
   private ofCell(cellCheckId: string): Locate {
     return async (tx) => {
       const [row] = await tx
-        .select({ id: dailyCellChecks.dailyChecklistId })
+        .select({ checklistId: dailyCellChecks.dailyChecklistId })
         .from(dailyCellChecks)
         .where(eq(dailyCellChecks.id, cellCheckId));
-      return found(row).id;
+      return { checklistId: found(row).checklistId, cellCheckId };
     };
   }
 
   private ofItem(itemId: string): Locate {
     return async (tx) => {
       const [row] = await tx
-        .select({ id: dailyCellChecks.dailyChecklistId })
+        .select({ checklistId: dailyCellChecks.dailyChecklistId, cellCheckId: dailyCellChecks.id })
         .from(checklistItems)
         .innerJoin(dailyCellChecks, eq(dailyCellChecks.id, checklistItems.dailyCellCheckId))
         .where(eq(checklistItems.id, itemId));
-      return found(row).id;
+      return found(row);
     };
   }
 
@@ -214,7 +255,7 @@ export class WorkloadService {
         .from(dailyChecklists)
         .where(and(eq(dailyChecklists.userId, userId), eq(dailyChecklists.checklistDate, date)));
       const { id } = found(checklist);
-      await this.lockDraft(tx, userId, id);
+      await this.lockChecklist(tx, userId, id);
 
       const schedules = await tx
         .select({ schedule: activitySchedules, activity: activities })
@@ -260,6 +301,8 @@ export class WorkloadService {
         );
       }
 
+      // Cell baru belum dikirim, jadi checklist kembali berstatus draft.
+      await this.refreshStatus(tx, id);
       return id;
     });
 
@@ -277,8 +320,9 @@ export class WorkloadService {
   /** Menghapus satu Cell. Checklist tanpa Cell ikut dihapus (hasilnya null). */
   async removeCell(userId: string, cellCheckId: string): Promise<ChecklistDto | null> {
     const { checklistId, keys, empty } = await this.db.transaction(async (tx) => {
-      const id = await this.ofCell(cellCheckId)(tx);
-      await this.lockDraft(tx, userId, id);
+      const owner = await this.ofCell(cellCheckId)(tx);
+      await this.lockCell(tx, userId, owner);
+      const id = owner.checklistId;
 
       const findingRows = await tx
         .select({ id: validationFindings.id })
@@ -298,6 +342,7 @@ export class WorkloadService {
         .where(eq(dailyCellChecks.dailyChecklistId, id));
       const noCellsLeft = !remaining?.value;
       if (noCellsLeft) await tx.delete(dailyChecklists).where(eq(dailyChecklists.id, id));
+      else await this.refreshStatus(tx, id);
 
       return { checklistId: id, keys: removedKeys, empty: noCellsLeft };
     });
@@ -306,11 +351,78 @@ export class WorkloadService {
     return empty ? null : this.getOne(userId, checklistId);
   }
 
+  /** PO dipilih dari master; Article, Model, dan Destination disalin dari baris yang sama. */
   updateCell(userId: string, cellCheckId: string, input: UpdateCellInput): Promise<ChecklistDto> {
     return this.mutate(userId, this.ofCell(cellCheckId), async (tx) => {
-      if (Object.values(input).every((value) => value === undefined)) return;
-      await tx.update(dailyCellChecks).set(input).where(eq(dailyCellChecks.id, cellCheckId));
+      let values = { poNumber: '', article: '', model: '', destination: '' };
+
+      if (input.poMasterId !== null) {
+        const [po] = await tx
+          .select({
+            poNumber: poMasters.poNumber,
+            article: poMasters.article,
+            model: poMasters.model,
+            destination: poMasters.destination,
+          })
+          .from(poMasters)
+          .where(eq(poMasters.id, input.poMasterId));
+        if (!po) throw new UnprocessableEntityException('PO tidak ditemukan di master');
+        values = po;
+      }
+
+      await tx.update(dailyCellChecks).set(values).where(eq(dailyCellChecks.id, cellCheckId));
     });
+  }
+
+  /** Pilihan PO untuk satu Cell: PO milik Cell itu didahulukan. */
+  async poOptions(userId: string, cellCheckId: string, query: string): Promise<PoOptionDto[]> {
+    const [cell] = await this.db
+      .select({ factoryName: factories.name, cellNumber: cells.number })
+      .from(dailyCellChecks)
+      .innerJoin(dailyChecklists, eq(dailyChecklists.id, dailyCellChecks.dailyChecklistId))
+      .innerJoin(cells, eq(cells.id, dailyCellChecks.cellId))
+      .innerJoin(factories, eq(factories.id, cells.factoryId))
+      .where(and(eq(dailyCellChecks.id, cellCheckId), eq(dailyChecklists.userId, userId)));
+    const { factoryName, cellNumber } = found(cell);
+    const code = poCellCode(factoryName, cellNumber);
+
+    const columns = {
+      id: poMasters.id,
+      poNumber: poMasters.poNumber,
+      article: poMasters.article,
+      model: poMasters.model,
+      destination: poMasters.destination,
+      cellCode: poMasters.cellCode,
+    };
+
+    if (!query) {
+      return this.db
+        .select(columns)
+        .from(poMasters)
+        .where(eq(poMasters.cellCode, code))
+        .orderBy(asc(poMasters.poNumber), asc(poMasters.article))
+        .limit(50);
+    }
+
+    // Karakter wildcard LIKE dari isian dibuang; nomor PO hanya angka dan huruf.
+    const prefix = query.replace(/[%_\\]/g, '');
+    return this.db
+      .select(columns)
+      .from(poMasters)
+      .where(like(poMasters.poNumber, `${prefix}%`))
+      .orderBy(desc(sql`${poMasters.cellCode} = ${code}`), asc(poMasters.poNumber))
+      .limit(20);
+  }
+
+  defects(): Promise<DefectOptionDto[]> {
+    return this.db
+      .select({
+        area: defectMasters.area,
+        name: defectMasters.name,
+        description: defectMasters.description,
+      })
+      .from(defectMasters)
+      .orderBy(asc(defectMasters.area), asc(defectMasters.name));
   }
 
   updateItem(userId: string, itemId: string, input: UpdateItemInput): Promise<ChecklistDto> {
@@ -321,8 +433,12 @@ export class WorkloadService {
         .where(eq(checklistItems.id, itemId))
         .returning({ type: checklistItems.type, result: checklistItems.result });
 
-      // Form defect langsung tersedia begitu point validasi dinyatakan NOT OK.
       const { type, result } = found(item);
+      if (!remarksAllowed(type, result)) {
+        await tx.update(checklistItems).set({ remarks: '' }).where(eq(checklistItems.id, itemId));
+      }
+
+      // Form defect langsung tersedia begitu point validasi dinyatakan NOT OK.
       if (input.result && requiresDefect(type, result)) {
         const [existing] = await tx
           .select({ value: count() })
@@ -372,6 +488,26 @@ export class WorkloadService {
   ): Promise<ChecklistDto> {
     return this.mutate(userId, this.ofFinding(findingId), async (tx) => {
       if (Object.values(input).every((value) => value === undefined)) return;
+
+      if (input.defectName) {
+        const [item] = await tx
+          .select({ area: checklistItems.area })
+          .from(validationFindings)
+          .innerJoin(checklistItems, eq(checklistItems.id, validationFindings.checklistItemId))
+          .where(eq(validationFindings.id, findingId));
+        const area = defectAreaOf(found(item).area);
+        const [known] = await tx
+          .select({ id: defectMasters.id })
+          .from(defectMasters)
+          .where(
+            and(
+              eq(defectMasters.name, input.defectName),
+              area ? eq(defectMasters.area, area) : undefined,
+            ),
+          );
+        if (!known) throw new UnprocessableEntityException('Defect tidak ada di master defect');
+      }
+
       await tx.update(validationFindings).set(input).where(eq(validationFindings.id, findingId));
     });
   }
@@ -445,39 +581,36 @@ export class WorkloadService {
     return { stream: await this.storage.open(key), mimeType };
   }
 
-  async submit(userId: string, checklistId: string): Promise<ChecklistDto> {
+  /** Mengirim satu Cell. Checklist terkirim setelah semua Cell-nya dikirim. */
+  async submitCell(userId: string, cellCheckId: string): Promise<ChecklistDto> {
     let keys: string[] = [];
 
-    const result = await this.mutate(
-      userId,
-      async () => checklistId,
-      async (tx) => {
-        const [checklist] = await this.reader.load([checklistId], tx);
-        const items = found(checklist).cells.flatMap((cell) =>
-          cell.blocks.flatMap((block) => block.items),
-        );
+    const result = await this.mutate(userId, this.ofCell(cellCheckId), async (tx, owner) => {
+      const [checklist] = await this.reader.load([owner.checklistId], tx);
+      const cell = found(found(checklist).cells.find((c) => c.id === cellCheckId));
+      const items = cell.blocks.flatMap((block) => block.items);
 
-        const incomplete = items.filter((item) => item.issues.length > 0);
-        if (items.length === 0 || incomplete.length > 0) {
-          throw new UnprocessableEntityException({
-            message: `Masih ${incomplete.length} point belum lengkap`,
-            details: incomplete.map((item) => ({ itemId: item.id, issues: item.issues })),
-          });
-        }
+      const incomplete = items.filter((item) => item.issues.length > 0);
+      if (items.length === 0 || incomplete.length > 0) {
+        throw new UnprocessableEntityException({
+          message: `Masih ${incomplete.length} point belum lengkap`,
+          details: incomplete.map((item) => ({ itemId: item.id, issues: item.issues })),
+        });
+      }
 
-        // Isian defect yang tidak lagi berlaku (hasil diubah dari NOT OK) dibuang.
-        const stale = items
-          .filter((item) => !requiresDefect(item.type, item.result))
-          .flatMap((item) => item.findings.map((finding) => finding.id));
-        keys = await this.photoKeys(tx, stale);
-        await tx.delete(validationFindings).where(inArray(validationFindings.id, stale));
+      // Isian defect yang tidak lagi berlaku (hasil diubah dari NOT OK) dibuang.
+      const stale = items
+        .filter((item) => !requiresDefect(item.type, item.result))
+        .flatMap((item) => item.findings.map((finding) => finding.id));
+      keys = await this.photoKeys(tx, stale);
+      await tx.delete(validationFindings).where(inArray(validationFindings.id, stale));
 
-        await tx
-          .update(dailyChecklists)
-          .set({ status: 'SUBMITTED', submittedAt: new Date() })
-          .where(eq(dailyChecklists.id, checklistId));
-      },
-    );
+      await tx
+        .update(dailyCellChecks)
+        .set({ submittedAt: new Date() })
+        .where(eq(dailyCellChecks.id, cellCheckId));
+      await this.refreshStatus(tx, owner.checklistId);
+    });
 
     await this.storage.remove(keys);
     return result;

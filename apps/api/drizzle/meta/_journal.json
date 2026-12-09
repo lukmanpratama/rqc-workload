@@ -15,6 +15,13 @@
       "when": 1796776264652,
       "tag": "0001_robust_newton_destine",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796781649633,
+      "tag": "0002_cell_submit_masters",
+      "breakpoints": true
     }
   ]
 }

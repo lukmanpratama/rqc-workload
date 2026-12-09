@@ -16,7 +16,9 @@
     "db:studio": "drizzle-kit studio",
     "db:seed": "node --env-file-if-exists=.env dist/database/seed.js",
     "db:seed:dev": "node --env-file-if-exists=.env dist/database/seed-dev.js",
-    "db:import-users": "node --env-file-if-exists=.env dist/database/import-users.js"
+    "db:import-users": "node --env-file-if-exists=.env dist/database/import-users.js",
+    "db:import-po": "node --env-file-if-exists=.env dist/database/import-masters.js po",
+    "db:import-defects": "node --env-file-if-exists=.env dist/database/import-masters.js defects"
   },
   "dependencies": {
     "@nestjs/common": "^12.6.3",

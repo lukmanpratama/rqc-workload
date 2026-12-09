@@ -1,7 +1,6 @@
 import { type CellCheckDto, type ChecklistDto, type FactoryOption, formatCell } from '@rqc/shared';
 import { useState } from 'react';
 
-import { SavedField } from '@/components/forms/saved-field';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { PlusIcon } from '@/components/ui/icons';
@@ -10,46 +9,21 @@ import { cn } from '@/lib/utils';
 
 import { CellPicker } from './cell-picker';
 import { countComplete, formatDate, formatTime, itemsOf } from './format';
+import { PoPicker } from './po-picker';
 import { TimeBlock } from './time-block';
 import { useChecklistMutation, useRemoveCell, workloadApi } from './workload-api';
 
-const PRODUCTION_FIELDS = [
-  ['poNumber', 'PO'],
-  ['article', 'Article'],
-  ['model', 'Model'],
-  ['destination', 'Destination'],
-] as const;
-
 function ProductionInfo({ cell, readOnly }: { cell: CellCheckDto; readOnly: boolean }) {
-  const update = useChecklistMutation((input: Parameters<typeof workloadApi.updateCell>[1]) =>
-    workloadApi.updateCell(cell.id, input),
-  );
-  const summary = PRODUCTION_FIELDS.map(([key]) => cell[key])
-    .filter(Boolean)
-    .join(' · ');
+  const summary = [cell.poNumber, cell.article, cell.model].filter(Boolean).join(' · ');
 
   return (
-    <details className="border-line bg-surface rounded-xl border">
+    <details className="border-line bg-surface rounded-xl border" open={!readOnly && !cell.poNumber}>
       <summary className="min-h-11 cursor-pointer p-3">
         <span className="font-semibold">Informasi produksi</span>
-        <span className="text-muted block text-sm">{summary || 'Belum diisi'}</span>
+        <span className="text-muted block text-sm">{summary || 'PO belum dipilih'}</span>
       </summary>
-      <div className="border-line grid grid-cols-2 gap-3 border-t p-3">
-        {PRODUCTION_FIELDS.map(([key, label]) => (
-          <SavedField
-            key={key}
-            label={label}
-            readOnly={readOnly}
-            maxLength={100}
-            value={cell[key]}
-            onSave={(value) => update.mutateAsync({ [key]: value })}
-          />
-        ))}
-        {update.error && (
-          <p role="alert" className="text-fail col-span-2 text-sm">
-            {errorMessage(update.error)}
-          </p>
-        )}
+      <div className="border-line border-t p-3">
+        <PoPicker cell={cell} readOnly={readOnly} />
       </div>
     </details>
   );
@@ -97,7 +71,9 @@ function RemoveCell({ cell }: { cell: CellCheckDto }) {
   );
 }
 
-function CellSection({ cell, readOnly }: { cell: CellCheckDto; readOnly: boolean }) {
+/** Setiap Cell dikirim sendiri; Cell yang sudah terkirim hanya bisa dilihat. */
+function CellSection({ cell }: { cell: CellCheckDto }) {
+  const readOnly = cell.submittedAt !== null;
   // Buka blok pertama yang belum selesai.
   const [openBlock, setOpenBlock] = useState<string | null>(() => {
     if (readOnly) return null;
@@ -120,22 +96,32 @@ function CellSection({ cell, readOnly }: { cell: CellCheckDto; readOnly: boolean
         />
       ))}
       {!readOnly && <RemoveCell cell={cell} />}
+      <SubmitCellPanel cell={cell} />
     </div>
   );
 }
 
-function SubmitPanel({ checklist }: { checklist: ChecklistDto }) {
+function SubmitCellPanel({ cell }: { cell: CellCheckDto }) {
   const [confirming, setConfirming] = useState(false);
-  const submit = useChecklistMutation(() => workloadApi.submit(checklist.id));
-  const items = checklist.cells.flatMap(itemsOf);
+  const submit = useChecklistMutation(() => workloadApi.submitCell(cell.id));
+  const items = itemsOf(cell);
   const remaining = items.length - countComplete(items);
+  const name = `${cell.factoryName} · ${formatCell(cell.cellNumber)}`;
+
+  if (cell.submittedAt) {
+    return (
+      <p className="bg-ok-soft text-ok rounded-xl p-3 text-sm font-semibold" role="status">
+        {name} terkirim {formatTime(cell.submittedAt)}. Cell ini tidak dapat diubah lagi.
+      </p>
+    );
+  }
 
   return (
-    <div className="border-line bg-surface mt-4 rounded-xl border p-3">
+    <div className="border-line bg-surface rounded-xl border p-3">
       <p className="text-sm" role="status">
         {remaining > 0
-          ? `Masih ${remaining} point belum lengkap di seluruh Cell.`
-          : 'Semua point sudah lengkap.'}
+          ? `Masih ${remaining} point belum lengkap di ${name}.`
+          : `Semua point di ${name} sudah lengkap.`}
       </p>
       {submit.error && (
         <p role="alert" className="text-fail mt-1 text-sm">
@@ -146,7 +132,7 @@ function SubmitPanel({ checklist }: { checklist: ChecklistDto }) {
       {confirming && remaining === 0 ? (
         <div className="mt-3">
           <p className="text-sm font-semibold">
-            Setelah dikirim, checklist tidak bisa diubah lagi.
+            Setelah dikirim, {name} tidak bisa diubah lagi.
           </p>
           <div className="mt-2 grid grid-cols-2 gap-2">
             <Button variant="outline" onClick={() => setConfirming(false)}>
@@ -159,7 +145,7 @@ function SubmitPanel({ checklist }: { checklist: ChecklistDto }) {
         </div>
       ) : (
         <Button className="mt-3 w-full" disabled={remaining > 0} onClick={() => setConfirming(true)}>
-          Kirim Daily Checklist
+          Kirim {name}
         </Button>
       )}
     </div>
@@ -174,7 +160,8 @@ export function ChecklistView({
   checklist: ChecklistDto;
   factories?: FactoryOption[];
 }) {
-  const readOnly = checklist.status !== 'DRAFT';
+  const allSent = checklist.status !== 'DRAFT';
+  const sentCount = checklist.cells.filter((cell) => cell.submittedAt).length;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const addCells = useChecklistMutation(workloadApi.addCells);
@@ -185,12 +172,14 @@ export function ChecklistView({
     <div>
       <div className="flex items-start justify-between gap-3">
         <p className="font-semibold">{formatDate(checklist.date)}</p>
-        {readOnly ? (
+        {allSent ? (
           <Badge tone="ok">
             Terkirim{checklist.submittedAt && ` ${formatTime(checklist.submittedAt)}`}
           </Badge>
         ) : (
-          <Badge tone="info">Draft</Badge>
+          <Badge tone="info">
+            {sentCount} / {checklist.cells.length} Cell terkirim
+          </Badge>
         )}
       </div>
 
@@ -213,12 +202,12 @@ export function ChecklistView({
                 {cell.factoryName} · {formatCell(cell.cellNumber)}
               </span>
               <span className={cn('block text-xs', !active && 'text-muted')}>
-                {countComplete(items)} / {items.length} point
+                {cell.submittedAt ? 'Terkirim' : `${countComplete(items)} / ${items.length} point`}
               </span>
             </button>
           );
         })}
-        {!readOnly && factories && (
+        {factories && (
           <Button variant="soft" aria-expanded={adding} onClick={() => setAdding(!adding)}>
             <PlusIcon className="size-5" />
             Cell
@@ -226,7 +215,7 @@ export function ChecklistView({
         )}
       </div>
 
-      {adding && !readOnly && factories && (
+      {adding && factories && (
         <div className="border-line bg-surface mt-3 rounded-xl border p-3">
           <CellPicker
             factories={factories}
@@ -244,11 +233,9 @@ export function ChecklistView({
 
       {selected && (
         <div className="mt-3">
-          <CellSection key={selected.id} cell={selected} readOnly={readOnly} />
+          <CellSection key={selected.id} cell={selected} />
         </div>
       )}
-
-      {!readOnly && <SubmitPanel checklist={checklist} />}
     </div>
   );
 }

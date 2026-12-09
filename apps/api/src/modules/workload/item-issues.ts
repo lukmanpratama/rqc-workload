@@ -8,7 +8,6 @@ export interface IssueInput {
   findings: {
     defectName: string;
     qty: number | null;
-    description: string;
     photos: unknown[];
   }[];
 }
@@ -17,12 +16,27 @@ export function requiresDefect(type: ActivityType, result: ActivityResult | null
   return type === 'VALIDATION' && result === 'NOT_OK';
 }
 
+/**
+ * Remarks tidak dipakai untuk NA dan untuk NOT OK pada point validasi
+ * (temuannya dicatat di Defect Finding). Isinya dikosongkan server.
+ */
+export function remarksAllowed(type: ActivityType, result: ActivityResult | null): boolean {
+  return result !== 'NA' && !requiresDefect(type, result);
+}
+
+/** Remarks wajib hanya untuk NOT OK pada point standar. */
+export function remarksRequired(type: ActivityType, result: ActivityResult | null): boolean {
+  return type !== 'VALIDATION' && result === 'NOT_OK';
+}
+
 export function itemIssues(item: IssueInput): string[] {
   if (!item.result) return ['Pilih hasil pemeriksaan'];
 
   const issues: string[] = [];
 
-  if (item.result !== 'OK' && !item.remarks.trim()) issues.push('Remarks wajib diisi');
+  if (remarksRequired(item.type, item.result) && !item.remarks.trim()) {
+    issues.push('Remarks wajib diisi');
+  }
 
   if (requiresDefect(item.type, item.result)) {
     if (item.findings.length === 0) issues.push('Tambahkan minimal satu Defect Finding');
@@ -31,7 +45,6 @@ export function itemIssues(item: IssueInput): string[] {
       const missing = [
         !finding.defectName.trim() && 'Defect Name',
         !finding.qty && 'Qty',
-        !finding.description.trim() && 'Description',
         finding.photos.length === 0 && 'Foto',
       ].filter(Boolean);
 

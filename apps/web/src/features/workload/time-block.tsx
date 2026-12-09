@@ -79,7 +79,7 @@ export function TimeBlock({
       {open && (
         <ul id={panelId} className="border-line divide-line divide-y border-t px-3">
           {block.items.map((item) => (
-            <ChecklistItem key={item.id} item={item} readOnly={readOnly} />
+            <ChecklistItem key={item.id} item={item} area={block.area} readOnly={readOnly} />
           ))}
         </ul>
       )}

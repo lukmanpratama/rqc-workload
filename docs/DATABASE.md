@@ -21,12 +21,14 @@ Struktur production tidak boleh diubah manual.
 | `factories`, `cells` | Factory 1-4; Cell dibuat saat pertama kali dipilih RQC |
 | `activities`, `activity_schedules` | Master checklist dan jam pelaksanaannya |
 | `daily_checklists` | Satu per RQC per tanggal, `DRAFT` atau `SUBMITTED` |
-| `daily_cell_checks` | Cell dalam checklist, berikut PO, Article, Model, Destination |
+| `daily_cell_checks` | Cell dalam checklist, salinan PO, Article, Model, Destination dari master, `submitted_at` |
 | `checklist_items` | Hasil per point, menyalin teks aktivitas saat dibuat |
 | `validation_findings`, `defect_photos` | Defect dan foto untuk point validasi |
+| `po_masters` | Master PO: unik per PO + Article, dengan kode Cell (contoh `F2-14`) |
+| `defect_masters` | Master defect per area (Cutting, Sewing, Assembly) |
 
-Belum dibuat: `rqc_assignments` (RQC memilih Cell sendiri), `production_orders`,
-`defect_categories`, `defects` (nama defect diketik bebas), `audit_logs`.
+Belum dibuat: `rqc_assignments` (RQC memilih Cell sendiri), `audit_logs`.
+Kolom `validation_findings.description` tidak dipakai lagi.
 Role disimpan sebagai enum, belum tabel `roles`.
 
 ## Constraint
@@ -47,7 +49,13 @@ Role disimpan sebagai enum, belum tabel `roles`.
 | --- | --- |
 | `pnpm db:seed` | Factory dan master checklist dari `database/seed/checklist-template.ts` |
 | `pnpm db:import-users "<file.xlsx>"` | User dari kolom NIK, NAME, ROLE, PASSWORD |
+| `pnpm db:import-po "<file.csv>"` | Master PO dari kolom PO, ARTIKEL, MODEL, DESTINATION, CELL, FACTORY |
+| `pnpm db:import-defects "<file.csv>"` | Master defect dari kolom Area, Defect Name, Deskripsi |
 | `pnpm db:seed:dev` | Akun uji NIK 999001, khusus development |
+
+Import master mengganti seluruh isi master lama. CSV boleh dipisah `;` atau `,`, dan
+boleh disimpan Excel sebagai UTF-8 maupun Windows-1252. Checklist yang sudah terisi
+tidak berubah karena nilainya disalin saat dipilih.
 
 Import ulang memperbarui nama dan role. Password lama dipertahankan kecuali diberi
 `--reset-password`. File Excel berisi data karyawan: jangan dimasukkan ke repository.

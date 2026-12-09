@@ -21,7 +21,9 @@
     "db:studio": "pnpm --filter @rqc/api db:studio",
     "db:seed": "turbo run build --filter=@rqc/api && pnpm --filter @rqc/api db:seed",
     "db:seed:dev": "turbo run build --filter=@rqc/api && pnpm --filter @rqc/api db:seed:dev",
-    "db:import-users": "turbo run build --filter=@rqc/api && pnpm --filter @rqc/api db:import-users"
+    "db:import-users": "turbo run build --filter=@rqc/api && pnpm --filter @rqc/api db:import-users",
+    "db:import-po": "turbo run build --filter=@rqc/api && pnpm --filter @rqc/api db:import-po",
+    "db:import-defects": "turbo run build --filter=@rqc/api && pnpm --filter @rqc/api db:import-defects"
   },
   "devDependencies": {
     "turbo": "^2.11.14"

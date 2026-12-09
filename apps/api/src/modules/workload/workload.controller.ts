@@ -23,6 +23,8 @@ import {
   addCellsSchema,
   type HistoryQuery,
   historyQuerySchema,
+  type PoSearchQuery,
+  poSearchQuerySchema,
   type UpdateCellInput,
   updateCellSchema,
   type UpdateFindingInput,
@@ -75,11 +77,25 @@ export class WorkloadController {
     return this.workload.getOne(user.id, id);
   }
 
-  @Post('daily/:id/submit')
+  @Get('defects')
+  defects() {
+    return this.workload.defects();
+  }
+
+  @Get('cells/:id/po-options')
+  poOptions(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query(new ZodValidationPipe(poSearchQuerySchema)) query: PoSearchQuery,
+  ) {
+    return this.workload.poOptions(user.id, id, query.q);
+  }
+
+  @Post('cells/:id/submit')
   @HttpCode(200)
-  @ResponseMessage('Daily Checklist terkirim')
-  submit(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
-    return this.workload.submit(user.id, id);
+  @ResponseMessage('Cell terkirim')
+  submitCell(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.workload.submitCell(user.id, id);
   }
 
   @Patch('cells/:id')

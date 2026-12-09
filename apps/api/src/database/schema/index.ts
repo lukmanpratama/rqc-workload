@@ -49,6 +49,36 @@ export const sessions = pgTable(
   (table) => [index('sessions_expires_at_idx').on(table.expiresAt)],
 );
 
+/** Master PO dari file import. Satu PO bisa memiliki beberapa Article. */
+export const poMasters = pgTable(
+  'po_masters',
+  {
+    id: serial().primaryKey(),
+    poNumber: varchar('po_number', { length: 30 }).notNull(),
+    article: varchar({ length: 30 }).notNull(),
+    model: varchar({ length: 100 }).notNull(),
+    destination: varchar({ length: 100 }).notNull(),
+    // Format file sumber, contoh F2 dan F2-14.
+    factoryCode: varchar('factory_code', { length: 10 }).notNull().default(''),
+    cellCode: varchar('cell_code', { length: 20 }).notNull().default(''),
+  },
+  (table) => [
+    unique('po_masters_po_article_uq').on(table.poNumber, table.article),
+    index('po_masters_cell_code_idx').on(table.cellCode),
+  ],
+);
+
+export const defectMasters = pgTable(
+  'defect_masters',
+  {
+    id: serial().primaryKey(),
+    area: varchar({ length: 50 }).notNull(),
+    name: varchar({ length: 100 }).notNull(),
+    description: text().notNull().default(''),
+  },
+  (table) => [unique('defect_masters_area_name_uq').on(table.area, table.name)],
+);
+
 export const factories = pgTable('factories', {
   id: serial().primaryKey(),
   name: varchar({ length: 50 }).notNull().unique(),
@@ -119,6 +149,8 @@ export const dailyCellChecks = pgTable(
     article: varchar({ length: 100 }).notNull().default(''),
     model: varchar({ length: 100 }).notNull().default(''),
     destination: varchar({ length: 100 }).notNull().default(''),
+    // Diisi saat Cell dikirim; setelahnya Cell tidak dapat diubah.
+    submittedAt: timestamp('submitted_at', { withTimezone: true }),
     createdAt: createdAt(),
   },
   (table) => [unique('daily_cell_checks_checklist_cell_uq').on(table.dailyChecklistId, table.cellId)],

@@ -12,11 +12,13 @@ export const addCellsSchema = z.object({
   cells: z.array(cellSelectionSchema).min(1, 'Pilih minimal satu Cell').max(20),
 });
 
+/** PO dipilih dari master; Article, Model, dan Destination ikut terisi. null mengosongkan. */
 export const updateCellSchema = z.object({
-  poNumber: text(100).optional(),
-  article: text(100).optional(),
-  model: text(100).optional(),
-  destination: text(100).optional(),
+  poMasterId: z.int().positive().nullable(),
+});
+
+export const poSearchQuerySchema = z.object({
+  q: z.string().trim().max(30).default(''),
 });
 
 export const updateItemSchema = z
@@ -31,7 +33,6 @@ export const updateItemSchema = z
 export const updateFindingSchema = z.object({
   defectName: text(100).optional(),
   qty: z.int('Qty harus bilangan bulat').min(1, 'Qty minimal 1').max(100_000).nullable().optional(),
-  description: text(1000).optional(),
 });
 
 export const historyQuerySchema = z.object({
@@ -47,4 +48,5 @@ export type AddCellsInput = z.infer<typeof addCellsSchema>;
 export type UpdateCellInput = z.infer<typeof updateCellSchema>;
 export type UpdateItemInput = z.infer<typeof updateItemSchema>;
 export type UpdateFindingInput = z.infer<typeof updateFindingSchema>;
+export type PoSearchQuery = z.infer<typeof poSearchQuerySchema>;
 export type HistoryQuery = z.infer<typeof historyQuerySchema>;

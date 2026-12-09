@@ -22,8 +22,23 @@ export interface FindingDto {
   id: string;
   defectName: string;
   qty: number | null;
-  description: string;
   photos: DefectPhotoDto[];
+}
+
+export interface PoOptionDto {
+  id: number;
+  poNumber: string;
+  article: string;
+  model: string;
+  destination: string;
+  /** Contoh F2-14. */
+  cellCode: string;
+}
+
+export interface DefectOptionDto {
+  area: string;
+  name: string;
+  description: string;
 }
 
 export interface ChecklistItemDto {
@@ -55,6 +70,8 @@ export interface CellCheckDto {
   article: string;
   model: string;
   destination: string;
+  /** Terisi setelah Cell dikirim; Cell terkirim tidak dapat diubah. */
+  submittedAt: string | null;
   blocks: TimeBlockDto[];
 }
 
@@ -62,6 +79,7 @@ export interface ChecklistDto {
   id: string;
   /** Tanggal kerja, format YYYY-MM-DD. */
   date: string;
+  /** SUBMITTED bila semua Cell sudah dikirim. */
   status: ChecklistStatus;
   submittedAt: string | null;
   cells: CellCheckDto[];

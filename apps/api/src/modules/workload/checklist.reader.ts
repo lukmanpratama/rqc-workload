@@ -97,7 +97,6 @@ export class ChecklistReader {
           id: finding.id,
           defectName: finding.defectName,
           qty: finding.qty,
-          description: finding.description,
           photos: (photos.get(finding.id) ?? []).map((photo) => ({ id: photo.id })),
         }));
 
@@ -132,6 +131,7 @@ export class ChecklistReader {
           article: check.article,
           model: check.model,
           destination: check.destination,
+          submittedAt: check.submittedAt?.toISOString() ?? null,
           blocks: toBlocks(check.id),
         }),
       ),

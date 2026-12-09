@@ -1,21 +1,87 @@
 import type { ChecklistItemDto, FindingDto } from '@rqc/shared';
-import { MAX_PHOTOS_PER_FINDING, PHOTO_MIME_TYPES } from '@rqc/shared';
+import { defectAreaOf, MAX_PHOTOS_PER_FINDING, PHOTO_MIME_TYPES } from '@rqc/shared';
+import { useId } from 'react';
 
+import { inputClass, labelClass } from '@/components/forms/field-styles';
 import { SavedField } from '@/components/forms/saved-field';
 import { Button } from '@/components/ui/button';
 import { CameraIcon, CloseIcon, PlusIcon } from '@/components/ui/icons';
 import { apiUrl, errorMessage } from '@/lib/api-client';
 
 import { shrinkImage } from './shrink-image';
-import { useChecklistMutation, workloadApi } from './workload-api';
+import { useChecklistMutation, useDefectOptions, workloadApi } from './workload-api';
+
+function DefectNameSelect({
+  area,
+  value,
+  readOnly,
+  disabled,
+  onChange,
+}: {
+  area: string;
+  value: string;
+  readOnly: boolean;
+  disabled: boolean;
+  onChange: (name: string) => void;
+}) {
+  const id = useId();
+  const defects = useDefectOptions();
+  const defectArea = defectAreaOf(area);
+  const options = (defects.data ?? []).filter(
+    (defect) => !defectArea || defect.area === defectArea,
+  );
+  const description = options.find((defect) => defect.name === value)?.description;
+
+  return (
+    <div>
+      <label htmlFor={id} className={labelClass}>
+        Defect Name{!readOnly && <span className="text-fail"> *</span>}
+      </label>
+      {readOnly ? (
+        <p id={id} className="min-h-11 content-center">
+          {value || '–'}
+        </p>
+      ) : (
+        <select
+          id={id}
+          className={inputClass}
+          value={value}
+          disabled={disabled || defects.isPending}
+          onChange={(event) => onChange(event.target.value)}
+        >
+          <option value="" disabled>
+            {defects.isPending ? 'Memuat daftar defect…' : 'Pilih defect'}
+          </option>
+          {/* Nilai lama yang tidak ada di master tetap terlihat. */}
+          {value && !options.some((defect) => defect.name === value) && (
+            <option value={value}>{value}</option>
+          )}
+          {options.map((defect) => (
+            <option key={`${defect.area}|${defect.name}`} value={defect.name}>
+              {defect.name}
+            </option>
+          ))}
+        </select>
+      )}
+      {description && <p className="text-muted mt-1 text-xs">{description}</p>}
+      {defects.error && (
+        <p role="alert" className="text-fail mt-1 text-sm">
+          {errorMessage(defects.error)}
+        </p>
+      )}
+    </div>
+  );
+}
 
 function FindingForm({
   finding,
   number,
+  area,
   readOnly,
 }: {
   finding: FindingDto;
   number: number;
+  area: string;
   readOnly: boolean;
 }) {
   const update = useChecklistMutation((input: Parameters<typeof workloadApi.updateFinding>[1]) =>
@@ -32,14 +98,12 @@ function FindingForm({
     <fieldset className="border-line space-y-3 rounded-lg border p-3">
       <legend className="px-1 text-sm font-semibold">Defect {number}</legend>
 
-      <SavedField
-        label="Defect Name"
-        required
+      <DefectNameSelect
+        area={area}
         readOnly={readOnly}
-        maxLength={100}
-        placeholder="Contoh: Scratch"
         value={finding.defectName}
-        onSave={(defectName) => update.mutateAsync({ defectName })}
+        disabled={update.isPending}
+        onChange={(defectName) => update.mutate({ defectName })}
       />
       <SavedField
         label="Qty Defect"
@@ -55,16 +119,6 @@ function FindingForm({
             qty: text === '' ? null : /^\d+$/.test(text) ? Number(text) : 0,
           })
         }
-      />
-      <SavedField
-        label="Defect Description"
-        required
-        multiline
-        readOnly={readOnly}
-        maxLength={1000}
-        placeholder="Jelaskan temuan defect"
-        value={finding.description}
-        onSave={(description) => update.mutateAsync({ description })}
       />
 
       <div>
@@ -139,9 +193,11 @@ function FindingForm({
 /** Hanya dirender untuk point Validation SOP dengan hasil NOT OK. */
 export function DefectFindings({
   item,
+  area,
   readOnly,
 }: {
   item: ChecklistItemDto;
+  area: string;
   readOnly: boolean;
 }) {
   const add = useChecklistMutation(() => workloadApi.addFinding(item.id));
@@ -150,7 +206,13 @@ export function DefectFindings({
     <div className="space-y-3">
       <h5 className="font-semibold">Defect Finding</h5>
       {item.findings.map((finding, index) => (
-        <FindingForm key={finding.id} finding={finding} number={index + 1} readOnly={readOnly} />
+        <FindingForm
+          key={finding.id}
+          finding={finding}
+          number={index + 1}
+          area={area}
+          readOnly={readOnly}
+        />
       ))}
       {add.error && (
         <p role="alert" className="text-fail text-sm">

@@ -1,5 +1,11 @@
 import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ApiSuccess, ChecklistDto, TodayDto } from '@rqc/shared';
+import type {
+  ApiSuccess,
+  ChecklistDto,
+  DefectOptionDto,
+  PoOptionDto,
+  TodayDto,
+} from '@rqc/shared';
 import type {
   CellSelection,
   UpdateCellInput,
@@ -36,8 +42,33 @@ export const workloadApi = {
     return send('POST', `findings/${findingId}/photos`, form);
   },
   removePhoto: (id: string) => send('DELETE', `photos/${id}`),
-  submit: (checklistId: string) => send('POST', `daily/${checklistId}/submit`),
+  submitCell: (cellCheckId: string) => send('POST', `cells/${cellCheckId}/submit`),
 };
+
+/** Pilihan PO untuk satu Cell. Tanpa kata kunci: PO milik Cell itu. */
+export function usePoOptions(cellCheckId: string, query: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['workload', 'po-options', cellCheckId, query],
+    queryFn: async ({ signal }) =>
+      (
+        await apiRequest<PoOptionDto[]>(
+          `/workload/cells/${cellCheckId}/po-options?q=${encodeURIComponent(query)}`,
+          { signal },
+        )
+      ).data,
+    enabled,
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useDefectOptions() {
+  return useQuery({
+    queryKey: ['workload', 'defects'],
+    queryFn: async ({ signal }) =>
+      (await apiRequest<DefectOptionDto[]>('/workload/defects', { signal })).data,
+    staleTime: 30 * 60_000,
+  });
+}
 
 export function useToday(enabled = true) {
   return useQuery({

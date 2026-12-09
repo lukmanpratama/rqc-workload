@@ -72,6 +72,8 @@ Login memakai NIK dan password dari data yang di-import.
 | `pnpm db:studio` | Drizzle Studio (khusus API) |
 | `pnpm db:seed` | Factory dan master checklist |
 | `pnpm db:import-users "<file.xlsx>"` | Import user (lihat `docs/DATABASE.md`) |
+| `pnpm db:import-po "<file.csv>"` | Import master PO |
+| `pnpm db:import-defects "<file.csv>"` | Import master defect |
 | `pnpm db:seed:dev` | Akun uji khusus development |
 
 ## Mengubah port

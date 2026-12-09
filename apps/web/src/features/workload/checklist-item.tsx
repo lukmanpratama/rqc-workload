@@ -14,7 +14,16 @@ const OPTIONS: { value: ActivityResult; label: string }[] = [
   { value: 'NA', label: 'NA' },
 ];
 
-export function ChecklistItem({ item, readOnly }: { item: ChecklistItemDto; readOnly: boolean }) {
+export function ChecklistItem({
+  item,
+  area,
+  readOnly,
+}: {
+  item: ChecklistItemDto;
+  /** Area blok jam, untuk memilih daftar defect yang sesuai. */
+  area: string;
+  readOnly: boolean;
+}) {
   const setResult = useChecklistMutation((result: ActivityResult) =>
     workloadApi.updateItem(item.id, { result }),
   );
@@ -25,8 +34,12 @@ export function ChecklistItem({ item, readOnly }: { item: ChecklistItemDto; read
   const isValidation = item.type === 'VALIDATION';
   // Pilihan terlihat langsung, sebelum server menjawab.
   const result = setResult.isPending ? setResult.variables : item.result;
-  const resultLabel = isValidation ? 'Validation Result' : 'Follow SOP';
+  const resultLabel = 'Follow SOP';
   const error = setResult.error ?? setRemarks.error;
+  // Sama dengan aturan server: NA dan NOT OK validasi tanpa remarks.
+  const defectsInstead = isValidation && result === 'NOT_OK';
+  const showRemarks = result !== 'NA' && !defectsInstead;
+  const remarksRequired = !isValidation && result === 'NOT_OK';
 
   return (
     <li className="space-y-3 py-4">
@@ -71,10 +84,10 @@ export function ChecklistItem({ item, readOnly }: { item: ChecklistItemDto; read
         </div>
       </div>
 
-      {(!readOnly || item.remarks) && (
+      {showRemarks && (!readOnly || item.remarks) && (
         <SavedField
-          label={result && result !== 'OK' ? 'Remarks' : 'Remarks (opsional)'}
-          required={!!result && result !== 'OK'}
+          label={remarksRequired ? 'Remarks' : 'Remarks (opsional)'}
+          required={remarksRequired}
           readOnly={readOnly}
           maxLength={1000}
           placeholder="Tambahkan keterangan"
@@ -84,7 +97,7 @@ export function ChecklistItem({ item, readOnly }: { item: ChecklistItemDto; read
       )}
 
       {isValidation && item.result === 'NOT_OK' && (
-        <DefectFindings item={item} readOnly={readOnly} />
+        <DefectFindings item={item} area={area} readOnly={readOnly} />
       )}
 
       {error && (

@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen } from '@testing-library/react';
 import type { ActivityType, ChecklistItemDto } from '@rqc/shared';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ChecklistItem } from './checklist-item';
 
@@ -14,38 +14,61 @@ function renderItem(type: ActivityType, result: ChecklistItemDto['result']) {
     type,
     result,
     remarks: '',
-    findings: [{ id: 'f-1', defectName: '', qty: null, description: '', photos: [] }],
+    findings: [{ id: 'f-1', defectName: '', qty: null, photos: [] }],
     issues: [],
   };
 
   render(
     <QueryClientProvider client={new QueryClient()}>
       <ul>
-        <ChecklistItem item={item} readOnly={false} />
+        <ChecklistItem item={item} area="Proses Cutting" readOnly={false} />
       </ul>
     </QueryClientProvider>,
   );
 }
 
+// Daftar defect dimuat dari API; di test cukup daftar kosong.
+vi.stubGlobal(
+  'fetch',
+  vi.fn(async () => Response.json({ success: true, message: '', data: [], meta: null })),
+);
+
 afterEach(cleanup);
 
 describe('ChecklistItem', () => {
-  it('menampilkan form defect dan foto pada Validation SOP yang NOT OK', () => {
-    renderItem('VALIDATION', 'NOT_OK');
+  it('semua point memakai Follow SOP', () => {
+    renderItem('VALIDATION', null);
 
-    expect(screen.getByText('Validation SOP')).toBeTruthy();
-    expect(screen.getByText('Defect Finding')).toBeTruthy();
-    expect(screen.getByLabelText('Upload Photo')).toBeTruthy();
+    expect(screen.getByText('Follow SOP')).toBeTruthy();
   });
 
-  it.each([
-    ['STANDARD', 'NOT_OK'],
-    ['VALIDATION', 'OK'],
-    ['VALIDATION', 'NA'],
-  ] as const)('tidak menampilkan form defect pada %s hasil %s', (type, result) => {
-    renderItem(type, result);
+  it('NOT OK validasi: form defect dan foto, tanpa remarks dan description', () => {
+    renderItem('VALIDATION', 'NOT_OK');
 
+    expect(screen.getByText('Defect Finding')).toBeTruthy();
+    expect(screen.getByLabelText('Upload Photo')).toBeTruthy();
+    expect(screen.getByLabelText(/Defect Name/)).toBeTruthy();
+    expect(screen.queryByLabelText(/Remarks/)).toBeNull();
+    expect(screen.queryByText(/Description/)).toBeNull();
+  });
+
+  it.each(['STANDARD', 'VALIDATION'] as const)('NA pada %s tanpa remarks', (type) => {
+    renderItem(type, 'NA');
+
+    expect(screen.queryByLabelText(/Remarks/)).toBeNull();
+  });
+
+  it('NOT OK standar: remarks wajib, tanpa defect', () => {
+    renderItem('STANDARD', 'NOT_OK');
+
+    expect(screen.getByLabelText(/^Remarks/).closest('div')?.textContent).toContain('*');
     expect(screen.queryByText('Defect Finding')).toBeNull();
-    expect(screen.queryByLabelText('Upload Photo')).toBeNull();
+  });
+
+  it('OK: remarks opsional', () => {
+    renderItem('VALIDATION', 'OK');
+
+    expect(screen.getByLabelText('Remarks (opsional)')).toBeTruthy();
+    expect(screen.queryByText('Defect Finding')).toBeNull();
   });
 });

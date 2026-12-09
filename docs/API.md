@@ -43,25 +43,33 @@ Bentuk `data` ada di `packages/shared/src/types/workload.ts`, bentuk request di
 | GET | `/workload/history` | `from`, `to`, `status`, `page`, `limit` |
 | POST | `/workload/daily` | `{ cells: [{ factoryId, cellNumber }] }`; buat atau tambah Cell |
 | GET | `/workload/daily/:id` | Detail checklist |
-| POST | `/workload/daily/:id/submit` | 422 bila ada point belum lengkap |
-| PATCH, DELETE | `/workload/cells/:id` | Informasi produksi; hapus Cell |
+| PATCH | `/workload/cells/:id` | `{ poMasterId }` dari master PO (null = kosongkan); Article, Model, Destination ikut terisi |
+| DELETE | `/workload/cells/:id` | Hapus Cell yang belum dikirim |
+| GET | `/workload/cells/:id/po-options` | `q` = awal nomor PO. Tanpa `q`: PO milik Cell itu |
+| POST | `/workload/cells/:id/submit` | Kirim satu Cell; 422 bila ada point belum lengkap |
+| GET | `/workload/defects` | Master defect (area, nama, deskripsi) |
 | PATCH | `/workload/items/:id` | `{ result?, remarks? }` |
 | POST | `/workload/items/:id/findings` | Tambah Defect Finding |
-| PATCH, DELETE | `/workload/findings/:id` | `{ defectName?, qty?, description? }` |
+| PATCH, DELETE | `/workload/findings/:id` | `{ defectName?, qty? }`; nama harus ada di master defect untuk area point |
 | POST | `/workload/findings/:id/photos` | multipart, field `photo`: JPG, PNG, WEBP |
 | GET, DELETE | `/workload/photos/:id` | Unduh atau hapus foto |
 
-Setiap perubahan checklist mengembalikan checklist terbaru. Setelah dikirim, checklist
-tidak bisa diubah (409).
+Setiap perubahan checklist mengembalikan checklist terbaru. Setiap Cell dikirim sendiri;
+Cell yang sudah dikirim tidak bisa diubah atau dihapus (409). Checklist berstatus
+`SUBMITTED` setelah semua Cell-nya dikirim, dan kembali `DRAFT` bila Cell baru ditambahkan.
 
 ## Aturan kelengkapan point
 
 Ditentukan di `apps/api/src/modules/workload/item-issues.ts`.
 
+Semua point memakai pilihan Follow SOP: OK, NOT OK, atau NA.
+
 | Jenis | OK | NOT OK | NA |
 | --- | --- | --- | --- |
-| Standard SOP | - | Remarks | Remarks |
-| Validation SOP | - | Remarks, minimal 1 defect (nama, qty, deskripsi, foto) | Remarks |
+| Standard SOP | Remarks opsional | Remarks wajib | Tanpa remarks |
+| Validation SOP | Remarks opsional | Tanpa remarks; minimal 1 defect (nama dari master, qty, foto) | Tanpa remarks |
+
+Remarks yang tidak berlaku dikosongkan server saat hasil diubah.
 
 ## CORS
 
