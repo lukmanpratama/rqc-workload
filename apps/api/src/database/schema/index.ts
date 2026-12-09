@@ -100,6 +100,8 @@ export const activities = pgTable('activities', {
   id: id(),
   code: varchar({ length: 50 }).notNull().unique(),
   area: varchar({ length: 100 }).notNull(),
+  // Kelompok point di dalam area, dipakai dashboard (Area, Proses, Point SOP).
+  process: varchar({ length: 100 }).notNull().default(''),
   title: text().notNull(),
   details: jsonb().$type<string[]>().notNull().default([]),
   type: activityType().notNull(),
@@ -171,6 +173,7 @@ export const checklistItems = pgTable(
     endTime: varchar('end_time', { length: 5 }).notNull(),
     number: integer().notNull(),
     area: varchar({ length: 100 }).notNull(),
+    process: varchar({ length: 100 }).notNull().default(''),
     title: text().notNull(),
     details: jsonb().$type<string[]>().notNull().default([]),
     type: activityType().notNull(),

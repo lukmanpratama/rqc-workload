@@ -1,14 +1,20 @@
+import type { UserRole } from '@rqc/shared';
 import { Navigate, Outlet } from 'react-router';
 
 import { Button } from '@/components/ui/button';
 import { errorMessage } from '@/lib/api-client';
 
+import { roleHome } from './role-home';
 import { useMe } from './use-auth';
 
-export function RequireAuth() {
+/** `role` membatasi cabang route; peran lain diarahkan ke halaman awalnya sendiri. */
+export function RequireAuth({ role }: { role?: UserRole }) {
   const me = useMe();
 
-  if (me.data) return <Outlet />;
+  if (me.data) {
+    if (role && me.data.role !== role) return <Navigate to={roleHome(me.data.role)} replace />;
+    return <Outlet />;
+  }
   if (me.data === null) return <Navigate to="/login" replace />;
 
   return (

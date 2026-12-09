@@ -1,0 +1,60 @@
+/** Persentase sudah dibulatkan 1 desimal. OK% = OK / (OK + Not OK), NA tidak dihitung. */
+export interface DashboardCounts {
+  ok: number;
+  notOk: number;
+  /** OK + Not OK, yaitu point yang dinilai. */
+  total: number;
+  okPct: number;
+  notOkPct: number;
+}
+
+export interface DashboardPointDto extends DashboardCounts {
+  title: string;
+  type: 'STANDARD' | 'VALIDATION';
+}
+
+export interface DashboardProcessDto extends DashboardCounts {
+  name: string;
+  points: DashboardPointDto[];
+}
+
+export interface DashboardAreaDto extends DashboardCounts {
+  name: string;
+  processes: DashboardProcessDto[];
+}
+
+export interface DashboardOverviewDto {
+  from: string;
+  to: string;
+  factory: string;
+  factories: string[];
+  summary: DashboardCounts;
+  areas: DashboardAreaDto[];
+}
+
+/** Satu baris Detail Checklist: tanggal, jam, factory, cell, NIK, RQC. */
+export interface DashboardChecklistRowDto {
+  itemId: string;
+  date: string;
+  time: string;
+  factory: string;
+  cell: string;
+  nik: string;
+  rqc: string;
+  result: 'OK' | 'NOT_OK';
+}
+
+export interface DashboardFindingDto {
+  itemId: string;
+  area: string;
+  process: string;
+  title: string;
+  result: 'OK' | 'NOT_OK' | 'NA' | null;
+  remarks: string;
+  findings: {
+    id: string;
+    defectName: string;
+    qty: number | null;
+    photos: { id: string }[];
+  }[];
+}

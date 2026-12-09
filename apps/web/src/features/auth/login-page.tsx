@@ -7,6 +7,7 @@ import { errorMessage } from '@/lib/api-client';
 
 import { AuthShell } from './auth-shell';
 import { PasswordInput } from './password-input';
+import { roleHome } from './role-home';
 import { useLogin, useMe } from './use-auth';
 
 export function LoginPage() {
@@ -17,7 +18,7 @@ export function LoginPage() {
   const [password, setPassword] = useState('');
   const passwordReset = (location.state as { passwordReset?: boolean } | null)?.passwordReset;
 
-  if (me.data) return <Navigate to="/" replace />;
+  if (me.data) return <Navigate to={roleHome(me.data.role)} replace />;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -39,7 +40,6 @@ export function LoginPage() {
           <input
             id="nik"
             className={inputClass}
-            inputMode="numeric"
             autoComplete="username"
             required
             value={nik}
@@ -67,6 +67,9 @@ export function LoginPage() {
 
         <Button type="submit" className="w-full" disabled={login.isPending}>
           {login.isPending ? 'Memproses…' : 'Masuk'}
+        </Button>
+        <Button asChild variant="outline" className="w-full">
+          <Link to="/dashboard">Go to dashboard</Link>
         </Button>
         <Link
           to="/reset-password"

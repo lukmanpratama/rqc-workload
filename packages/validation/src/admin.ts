@@ -1,0 +1,86 @@
+import { ACTIVITY_RESULTS, ACTIVITY_TYPES } from '@rqc/shared';
+import { z } from 'zod';
+
+const text = (max: number) => z.string().trim().max(max, `Maksimal ${max} karakter`);
+const required = (max: number, label: string) =>
+  text(max).min(1, `${label} wajib diisi`);
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Format tanggal YYYY-MM-DD');
+const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Format jam HH:MM');
+
+export const adminListQuerySchema = z.object({
+  q: text(100).default(''),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+});
+export type AdminListQuery = z.infer<typeof adminListQuerySchema>;
+
+export const poMasterSchema = z.object({
+  poNumber: required(30, 'PO'),
+  article: required(30, 'Article'),
+  model: required(100, 'Model'),
+  destination: text(100).default(''),
+  factoryCode: text(10).default(''),
+  cellCode: text(20).default(''),
+});
+export type PoMasterInput = z.infer<typeof poMasterSchema>;
+
+export const defectMasterSchema = z.object({
+  area: required(50, 'Area'),
+  name: required(100, 'Defect Name'),
+  description: text(1000).default(''),
+});
+export type DefectMasterInput = z.infer<typeof defectMasterSchema>;
+
+export const importQuerySchema = z.object({
+  mode: z.enum(['append', 'replace']).default('append'),
+});
+export type ImportQuery = z.infer<typeof importQuerySchema>;
+
+export const pointSchema = z.object({
+  area: required(100, 'Area'),
+  process: text(100).default(''),
+  title: required(1000, 'Point SOP'),
+  type: z.enum(ACTIVITY_TYPES),
+  startTime: clock,
+  endTime: clock,
+  number: z.coerce.number().int().min(1).max(99),
+  isActive: z.boolean().default(true),
+});
+export type PointInput = z.infer<typeof pointSchema>;
+
+export const adminChecklistQuerySchema = adminListQuerySchema.extend({
+  from: isoDate.optional(),
+  to: isoDate.optional(),
+  factory: text(50).default(''),
+  status: z.enum(['all', 'sent', 'draft']).default('all'),
+});
+export type AdminChecklistQuery = z.infer<typeof adminChecklistQuerySchema>;
+
+export const adminExportQuerySchema = adminChecklistQuerySchema.pick({
+  from: true,
+  to: true,
+  factory: true,
+  status: true,
+  q: true,
+});
+
+export const adminItemSchema = z
+  .object({
+    result: z.enum(ACTIVITY_RESULTS).nullable().optional(),
+    remarks: text(1000).optional(),
+  })
+  .refine((value) => value.result !== undefined || value.remarks !== undefined, {
+    message: 'Tidak ada perubahan',
+  });
+export type AdminItemInput = z.infer<typeof adminItemSchema>;
+
+export const adminCellSchema = z
+  .object({
+    poMasterId: z.int().positive().nullable().optional(),
+    /** true membuka kembali Cell yang sudah dikirim agar RQC dapat memperbaikinya. */
+    reopen: z.boolean().optional(),
+  })
+  .refine((value) => value.poMasterId !== undefined || value.reopen !== undefined, {
+    message: 'Tidak ada perubahan',
+  });
+export type AdminCellInput = z.infer<typeof adminCellSchema>;

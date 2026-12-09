@@ -3,7 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "files": ["dist", "drizzle"],
+  "files": [
+    "dist",
+    "drizzle"
+  ],
   "scripts": {
     "dev": "nest start --watch",
     "build": "nest build",
@@ -18,7 +21,8 @@
     "db:seed:dev": "node --env-file-if-exists=.env dist/database/seed-dev.js",
     "db:import-users": "node --env-file-if-exists=.env dist/database/import-users.js",
     "db:import-po": "node --env-file-if-exists=.env dist/database/import-masters.js po",
-    "db:import-defects": "node --env-file-if-exists=.env dist/database/import-masters.js defects"
+    "db:import-defects": "node --env-file-if-exists=.env dist/database/import-masters.js defects",
+    "db:create-admin": "node --env-file-if-exists=.env dist/database/create-admin.js"
   },
   "dependencies": {
     "@nestjs/common": "^12.6.3",

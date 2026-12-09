@@ -7,7 +7,9 @@ import { ApiResponseInterceptor } from './common/interceptors/api-response.inter
 import { configModuleOptions } from './config/configuration.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
+import { AdminModule } from './modules/admin/admin.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
+import { DashboardModule } from './modules/dashboard/dashboard.module.js';
 import { WorkloadModule } from './modules/workload/workload.module.js';
 
 @Module({
@@ -17,6 +19,8 @@ import { WorkloadModule } from './modules/workload/workload.module.js';
     HealthModule,
     AuthModule,
     WorkloadModule,
+    DashboardModule,
+    AdminModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: ApiExceptionFilter },

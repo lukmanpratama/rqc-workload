@@ -1,11 +1,15 @@
-import { createBrowserRouter } from 'react-router';
+import { createBrowserRouter, Navigate } from 'react-router';
 
 import { AppLayout } from '@/app/layouts/app-layout';
+import { AdminLayout } from '@/features/admin/admin-layout';
+import { ChecklistsPage } from '@/features/admin/checklists-page';
+import { DefectMasterPage, PoMasterPage, PointMasterPage } from '@/features/admin/master-pages';
 import { UnavailablePage } from '@/components/feedback/unavailable-page';
 import { LoginPage } from '@/features/auth/login-page';
 import { ProfilePage } from '@/features/auth/profile-page';
 import { RequireAuth } from '@/features/auth/require-auth';
 import { ResetPasswordPage } from '@/features/auth/reset-password-page';
+import { DashboardViewPage } from '@/features/dashboard-view/dashboard-view-page';
 import { HomePage } from '@/features/dashboard/home-page';
 import { ChecklistDetailPage } from '@/features/history/checklist-detail-page';
 import { HistoryPage } from '@/features/history/history-page';
@@ -14,8 +18,25 @@ import { WorkloadPage } from '@/features/workload/workload-page';
 export const router = createBrowserRouter([
   { path: 'login', element: <LoginPage /> },
   { path: 'reset-password', element: <ResetPasswordPage /> },
+  { path: 'dashboard', element: <DashboardViewPage /> },
   {
-    element: <RequireAuth />,
+    element: <RequireAuth role="ADMIN" />,
+    children: [
+      {
+        path: 'admin',
+        element: <AdminLayout />,
+        children: [
+          { index: true, element: <Navigate to="checklists" replace /> },
+          { path: 'checklists', element: <ChecklistsPage /> },
+          { path: 'po', element: <PoMasterPage /> },
+          { path: 'defects', element: <DefectMasterPage /> },
+          { path: 'points', element: <PointMasterPage /> },
+        ],
+      },
+    ],
+  },
+  {
+    element: <RequireAuth role="RQC" />,
     children: [
       {
         element: <AppLayout />,
@@ -26,13 +47,21 @@ export const router = createBrowserRouter([
             element: <WorkloadPage />,
             handle: { title: 'RQC Workload', backTo: '/' },
           },
-          { path: 'history', element: <HistoryPage />, handle: { title: 'History' } },
+          {
+            path: 'history',
+            element: <HistoryPage />,
+            handle: { title: 'History' },
+          },
           {
             path: 'history/:id',
             element: <ChecklistDetailPage />,
             handle: { title: 'Detail Checklist', backTo: '/history' },
           },
-          { path: 'profile', element: <ProfilePage />, handle: { title: 'Profile' } },
+          {
+            path: 'profile',
+            element: <ProfilePage />,
+            handle: { title: 'Profile' },
+          },
           {
             path: '*',
             handle: { title: 'Tidak ditemukan' },

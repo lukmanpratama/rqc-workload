@@ -1,0 +1,385 @@
+import { randomBytes } from 'node:crypto';
+
+import {
+  BadRequestException,
+  ConflictException,
+  Inject,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import type { DefectMasterDto, ImportResultDto, PoMasterDto, PointMasterDto } from '@rqc/shared';
+import type {
+  AdminListQuery,
+  DefectMasterInput,
+  ImportQuery,
+  PoMasterInput,
+  PointInput,
+} from '@rqc/validation';
+import { and, asc, count, eq, ilike, or, sql } from 'drizzle-orm';
+
+import { PaginatedResult } from '../../common/paginated-result.js';
+import { DRIZZLE, type Database } from '../../database/database.provider.js';
+import {
+  activities,
+  activitySchedules,
+  checklistItems,
+  defectMasters,
+  poMasters,
+} from '../../database/schema/index.js';
+import { decodeCsv, readCsv } from '../../database/seed/csv-reader.js';
+import { toCsv } from './csv.js';
+
+const BATCH = 1_000;
+
+/** Kode error PostgreSQL bisa ada di error itu sendiri atau di `cause` (dibungkus drizzle). */
+function isUniqueViolation(error: unknown): boolean {
+  const code = (error as { code?: string; cause?: { code?: string } })?.code;
+  const causeCode = (error as { cause?: { code?: string } })?.cause?.code;
+  return code === '23505' || causeCode === '23505';
+}
+
+async function guardUnique<T>(action: () => Promise<T>, message: string): Promise<T> {
+  try {
+    return await action();
+  } catch (error) {
+    if (isUniqueViolation(error)) throw new ConflictException(message);
+    throw error;
+  }
+}
+
+const like = (q: string) => `%${q.replace(/[%_\\]/g, '')}%`;
+
+function parseCsv(file: Buffer | undefined, columns: string[]): Record<string, string>[] {
+  if (!file) throw new BadRequestException('Pilih file CSV terlebih dahulu');
+  const rows = readCsv(decodeCsv(file));
+  const missing = columns.filter((column) => !(column in (rows[0] ?? {})));
+  if (rows.length === 0 || missing.length > 0) {
+    throw new BadRequestException(`File tidak sesuai. Kolom yang wajib ada: ${columns.join(', ')}`);
+  }
+  return rows;
+}
+
+@Injectable()
+export class AdminMastersService {
+  constructor(@Inject(DRIZZLE) private readonly db: Database) {}
+
+  // ---------- PO ----------
+
+  async poList({ q, page, limit }: AdminListQuery): Promise<PaginatedResult<PoMasterDto>> {
+    const where = q
+      ? or(
+          ilike(poMasters.poNumber, like(q)),
+          ilike(poMasters.article, like(q)),
+          ilike(poMasters.model, like(q)),
+          ilike(poMasters.destination, like(q)),
+          ilike(poMasters.cellCode, like(q)),
+        )
+      : undefined;
+    const [total] = await this.db.select({ value: count() }).from(poMasters).where(where);
+    const items = await this.db
+      .select()
+      .from(poMasters)
+      .where(where)
+      .orderBy(asc(poMasters.poNumber), asc(poMasters.article))
+      .limit(limit)
+      .offset((page - 1) * limit);
+    return new PaginatedResult(items, page, limit, total?.value ?? 0);
+  }
+
+  async poCreate(input: PoMasterInput): Promise<PoMasterDto> {
+    const [row] = await guardUnique(
+      () => this.db.insert(poMasters).values(input).returning(),
+      'PO dan Article tersebut sudah ada',
+    );
+    return row!;
+  }
+
+  async poUpdate(id: number, input: PoMasterInput): Promise<PoMasterDto> {
+    const [row] = await guardUnique(
+      () => this.db.update(poMasters).set(input).where(eq(poMasters.id, id)).returning(),
+      'PO dan Article tersebut sudah ada',
+    );
+    if (!row) throw new NotFoundException('PO tidak ditemukan');
+    return row;
+  }
+
+  async poRemove(id: number): Promise<void> {
+    const removed = await this.db.delete(poMasters).where(eq(poMasters.id, id)).returning();
+    if (removed.length === 0) throw new NotFoundException('PO tidak ditemukan');
+  }
+
+  async poImport(file: Buffer | undefined, { mode }: ImportQuery): Promise<ImportResultDto> {
+    const rows = parseCsv(file, ['PO', 'ARTIKEL', 'MODEL', 'DESTINATION', 'CELL', 'FACTORY']);
+    const unique = new Map<string, typeof poMasters.$inferInsert>();
+    for (const row of rows) {
+      const poNumber = row.PO!.slice(0, 30);
+      const article = row.ARTIKEL!.slice(0, 30);
+      if (!poNumber || !article) continue;
+      unique.set(`${poNumber}|${article}`, {
+        poNumber,
+        article,
+        model: row.MODEL!.slice(0, 100),
+        destination: row.DESTINATION!.slice(0, 100),
+        factoryCode: row.FACTORY!.slice(0, 10),
+        cellCode: row.CELL!.slice(0, 20),
+      });
+    }
+    const values = [...unique.values()];
+
+    return this.db.transaction(async (tx) => {
+      if (mode === 'replace') await tx.delete(poMasters);
+      const [before] = await tx.select({ value: count() }).from(poMasters);
+      for (let i = 0; i < values.length; i += BATCH) {
+        await tx
+          .insert(poMasters)
+          .values(values.slice(i, i + BATCH))
+          .onConflictDoUpdate({
+            target: [poMasters.poNumber, poMasters.article],
+            set: {
+              model: sql`excluded.model`,
+              destination: sql`excluded.destination`,
+              factoryCode: sql`excluded.factory_code`,
+              cellCode: sql`excluded.cell_code`,
+            },
+          });
+      }
+      const [after] = await tx.select({ value: count() }).from(poMasters);
+      const added = (after?.value ?? 0) - (before?.value ?? 0);
+      return { added, updated: values.length - added, skipped: rows.length - values.length };
+    });
+  }
+
+  async poExport(): Promise<Buffer> {
+    const rows = await this.db
+      .select()
+      .from(poMasters)
+      .orderBy(asc(poMasters.poNumber), asc(poMasters.article));
+    return toCsv(
+      ['PO', 'ARTIKEL', 'MODEL', 'DESTINATION', 'CELL', 'FACTORY'],
+      rows.map((r) => [r.poNumber, r.article, r.model, r.destination, r.cellCode, r.factoryCode]),
+    );
+  }
+
+  // ---------- Defect ----------
+
+  async defectList({ q, page, limit }: AdminListQuery): Promise<PaginatedResult<DefectMasterDto>> {
+    const where = q
+      ? or(
+          ilike(defectMasters.name, like(q)),
+          ilike(defectMasters.area, like(q)),
+          ilike(defectMasters.description, like(q)),
+        )
+      : undefined;
+    const [total] = await this.db.select({ value: count() }).from(defectMasters).where(where);
+    const items = await this.db
+      .select()
+      .from(defectMasters)
+      .where(where)
+      .orderBy(asc(defectMasters.area), asc(defectMasters.name))
+      .limit(limit)
+      .offset((page - 1) * limit);
+    return new PaginatedResult(items, page, limit, total?.value ?? 0);
+  }
+
+  async defectCreate(input: DefectMasterInput): Promise<DefectMasterDto> {
+    const [row] = await guardUnique(
+      () => this.db.insert(defectMasters).values(input).returning(),
+      'Defect tersebut sudah ada di area itu',
+    );
+    return row!;
+  }
+
+  async defectUpdate(id: number, input: DefectMasterInput): Promise<DefectMasterDto> {
+    const [row] = await guardUnique(
+      () => this.db.update(defectMasters).set(input).where(eq(defectMasters.id, id)).returning(),
+      'Defect tersebut sudah ada di area itu',
+    );
+    if (!row) throw new NotFoundException('Defect tidak ditemukan');
+    return row;
+  }
+
+  async defectRemove(id: number): Promise<void> {
+    const removed = await this.db.delete(defectMasters).where(eq(defectMasters.id, id)).returning();
+    if (removed.length === 0) throw new NotFoundException('Defect tidak ditemukan');
+  }
+
+  async defectImport(file: Buffer | undefined, { mode }: ImportQuery): Promise<ImportResultDto> {
+    const rows = parseCsv(file, ['AREA', 'DEFECT NAME', 'DESKRIPSI']);
+    const unique = new Map<string, typeof defectMasters.$inferInsert>();
+    for (const row of rows) {
+      const area = row.AREA!.slice(0, 50);
+      const name = row['DEFECT NAME']!.slice(0, 100);
+      if (!area || !name) continue;
+      unique.set(`${area}|${name}`, { area, name, description: row.DESKRIPSI! });
+    }
+    const values = [...unique.values()];
+
+    return this.db.transaction(async (tx) => {
+      if (mode === 'replace') await tx.delete(defectMasters);
+      const [before] = await tx.select({ value: count() }).from(defectMasters);
+      for (let i = 0; i < values.length; i += BATCH) {
+        await tx
+          .insert(defectMasters)
+          .values(values.slice(i, i + BATCH))
+          .onConflictDoUpdate({
+            target: [defectMasters.area, defectMasters.name],
+            set: { description: sql`excluded.description` },
+          });
+      }
+      const [after] = await tx.select({ value: count() }).from(defectMasters);
+      const added = (after?.value ?? 0) - (before?.value ?? 0);
+      return { added, updated: values.length - added, skipped: rows.length - values.length };
+    });
+  }
+
+  async defectExport(): Promise<Buffer> {
+    const rows = await this.db
+      .select()
+      .from(defectMasters)
+      .orderBy(asc(defectMasters.area), asc(defectMasters.name));
+    return toCsv(
+      ['AREA', 'DEFECT NAME', 'DESKRIPSI'],
+      rows.map((r) => [r.area, r.name, r.description]),
+    );
+  }
+
+  // ---------- Point SOP (activity + jadwal) ----------
+
+  private pointSelect() {
+    return this.db
+      .select({
+        id: activitySchedules.id,
+        code: activities.code,
+        area: activities.area,
+        process: activities.process,
+        title: activities.title,
+        type: activities.type,
+        startTime: activitySchedules.startTime,
+        endTime: activitySchedules.endTime,
+        number: activitySchedules.number,
+        isActive: activitySchedules.isActive,
+      })
+      .from(activitySchedules)
+      .innerJoin(activities, eq(activities.id, activitySchedules.activityId));
+  }
+
+  pointList(): Promise<PointMasterDto[]> {
+    return this.pointSelect().orderBy(
+      sql`${activitySchedules.isActive} desc`,
+      asc(activitySchedules.startTime),
+      asc(activitySchedules.number),
+    );
+  }
+
+  async pointCreate(input: PointInput): Promise<PointMasterDto> {
+    const id = await this.db.transaction(async (tx) => {
+      const [activity] = await tx
+        .insert(activities)
+        .values({
+          code: `ADM-${randomBytes(4).toString('hex').toUpperCase()}`,
+          area: input.area,
+          process: input.process,
+          title: input.title,
+          type: input.type,
+        })
+        .returning({ id: activities.id });
+      const [schedule] = await tx
+        .insert(activitySchedules)
+        .values({
+          activityId: activity!.id,
+          startTime: input.startTime,
+          endTime: input.endTime,
+          number: input.number,
+          isActive: input.isActive,
+        })
+        .returning({ id: activitySchedules.id });
+      return schedule!.id;
+    });
+    return this.pointOne(id);
+  }
+
+  private async pointOne(id: string): Promise<PointMasterDto> {
+    const [row] = await this.pointSelect().where(eq(activitySchedules.id, id));
+    if (!row) throw new NotFoundException('Point tidak ditemukan');
+    return row;
+  }
+
+  async pointUpdate(id: string, input: PointInput): Promise<PointMasterDto> {
+    const current = await this.pointOne(id);
+    await guardUnique(
+      () =>
+        this.db.transaction(async (tx) => {
+          await tx
+            .update(activities)
+            .set({
+              area: input.area,
+              process: input.process,
+              title: input.title,
+              type: input.type,
+            })
+            .where(eq(activities.code, current.code));
+          await tx
+            .update(activitySchedules)
+            .set({
+              startTime: input.startTime,
+              endTime: input.endTime,
+              number: input.number,
+              isActive: input.isActive,
+            })
+            .where(eq(activitySchedules.id, id));
+        }),
+      'Point tersebut sudah ada pada jam itu',
+    );
+    return this.pointOne(id);
+  }
+
+  /** Point yang sudah dipakai checklist hanya dinonaktifkan agar riwayat tetap utuh. */
+  async pointRemove(id: string): Promise<{ deactivated: boolean }> {
+    const current = await this.pointOne(id);
+    const [used] = await this.db
+      .select({ value: count() })
+      .from(checklistItems)
+      .where(eq(checklistItems.activityScheduleId, id));
+
+    if (used?.value) {
+      await this.db
+        .update(activitySchedules)
+        .set({ isActive: false })
+        .where(eq(activitySchedules.id, id));
+      return { deactivated: true };
+    }
+
+    await this.db.transaction(async (tx) => {
+      await tx.delete(activitySchedules).where(eq(activitySchedules.id, id));
+      const [activity] = await tx
+        .select({ id: activities.id })
+        .from(activities)
+        .where(eq(activities.code, current.code));
+      if (!activity) return;
+      const [others] = await tx
+        .select({ value: count() })
+        .from(activitySchedules)
+        .where(and(eq(activitySchedules.activityId, activity.id)));
+      if (!others?.value) await tx.delete(activities).where(eq(activities.id, activity.id));
+    });
+    return { deactivated: false };
+  }
+
+  async pointExport(): Promise<Buffer> {
+    const rows = await this.pointList();
+    return toCsv(
+      ['JAM MULAI', 'JAM SELESAI', 'NO', 'AREA', 'PROSES', 'POINT SOP', 'TIPE', 'AKTIF', 'KODE'],
+      rows.map((r) => [
+        r.startTime,
+        r.endTime,
+        r.number,
+        r.area,
+        r.process,
+        r.title,
+        r.type === 'VALIDATION' ? 'Validasi' : 'Standar',
+        r.isActive ? 'Ya' : 'Tidak',
+        r.code,
+      ]),
+    );
+  }
+}

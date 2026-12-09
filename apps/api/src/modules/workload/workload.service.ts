@@ -293,6 +293,7 @@ export class WorkloadService {
             endTime: schedule.endTime,
             number: schedule.number,
             area: activity.area,
+            process: activity.process,
             title: activity.title,
             details: activity.details,
             detailResults: activity.details.map(() => null),

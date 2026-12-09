@@ -1,9 +1,13 @@
 // Mengisi Factory dan master aktivitas. Aman dijalankan berulang.
-import { notInArray, sql } from 'drizzle-orm';
+import { and, eq, notInArray, sql } from 'drizzle-orm';
 
-import { CHECKLIST_TEMPLATE, FACTORY_NAMES } from './seed/checklist-template.js';
+import {
+  CHECKLIST_TEMPLATE,
+  FACTORY_NAMES,
+  LEGACY_PROCESS_BY_CODE,
+} from './seed/checklist-template.js';
 import { connect } from './seed/connect.js';
-import { activities, activitySchedules, factories } from './schema/index.js';
+import { activities, activitySchedules, checklistItems, factories } from './schema/index.js';
 
 const { pool, db } = connect();
 
@@ -21,6 +25,7 @@ try {
         const fields = {
           area: block.area,
           title: activity.title,
+          process: activity.process,
           details: [],
           type: activity.type,
         };
@@ -47,6 +52,21 @@ try {
         scheduleIds.push(schedule!.id);
       }
     }
+
+    for (const [code, process] of Object.entries(LEGACY_PROCESS_BY_CODE)) {
+      await tx
+        .update(activities)
+        .set({ process })
+        .where(and(eq(activities.code, code), eq(activities.process, '')));
+    }
+
+    // Item lama yang dibuat sebelum kolom Proses ada ikut diisi dari master.
+    await tx.execute(sql`
+      UPDATE ${checklistItems} AS item SET process = activity.process
+      FROM ${activitySchedules} AS schedule
+      JOIN ${activities} AS activity ON activity.id = schedule.activity_id
+      WHERE item.activity_schedule_id = schedule.id AND item.process = '' AND activity.process <> ''
+    `);
 
     // Jadwal yang tidak lagi ada di template dinonaktifkan, tidak dihapus.
     await tx
