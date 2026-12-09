@@ -28,11 +28,8 @@ Bentuk `data` ada di `packages/shared/src/types/workload.ts`, bentuk request di
 - Semua endpoint butuh sesi (cookie HttpOnly), kecuali yang ditandai publik.
 - Request selain GET wajib header `X-Requested-With: rqc-web` dan Origin yang terdaftar.
   Karena itu tombol "Try it out" Swagger untuk POST/PATCH/DELETE ditolak.
-- Login gagal dibatasi 10 kali per NIK dari IP yang sama dan 100 kali per IP dalam 15 menit.
-  Salah memasukkan password saat ini di ganti password ikut dihitung.
-- Selama `mustChangePassword` bernilai `true`, semua endpoint selain `/auth/me`,
-  `/auth/change-password`, dan `/auth/logout` menolak dengan 403 `PASSWORD_CHANGE_REQUIRED`.
-- `/workload/*` hanya untuk role `RQC`, dan hanya data milik sendiri (data RQC lain: 404).
+- Login gagal dibatasi 10 kali per NIK dan 100 kali per IP dalam 15 menit.
+- `/workload/*` hanya untuk role `RQC`, dan hanya data milik sendiri.
 
 ## Endpoint
 
@@ -41,8 +38,7 @@ Bentuk `data` ada di `packages/shared/src/types/workload.ts`, bentuk request di
 | GET | `/health` | Publik. 503 `DATABASE_UNAVAILABLE` bila database mati |
 | POST | `/auth/login` | Publik. `{ nik, password }` |
 | POST | `/auth/logout` | Publik |
-| GET | `/auth/me` | Pengguna yang sedang login, termasuk `mustChangePassword` |
-| POST | `/auth/change-password` | `{ currentPassword, newPassword }`; mencabut semua sesi lalu membuat sesi baru |
+| GET | `/auth/me` | Pengguna yang sedang login |
 | GET | `/workload/today` | Checklist hari ini dan daftar Factory |
 | GET | `/workload/history` | `from`, `to`, `status`, `page`, `limit` |
 | POST | `/workload/daily` | `{ cells: [{ factoryId, cellNumber }] }`; buat atau tambah Cell |

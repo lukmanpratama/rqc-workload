@@ -25,14 +25,10 @@ try {
     console.log('Akun uji dihapus.');
   } else {
     const passwordHash = await hashPassword(DEV_PASSWORD);
-    // Akun uji tidak dipaksa ganti password agar bisa langsung dipakai.
     await db
       .insert(users)
-      .values({ ...DEV_USER, passwordHash, mustChangePassword: false })
-      .onConflictDoUpdate({
-        target: users.nik,
-        set: { passwordHash, mustChangePassword: false },
-      });
+      .values({ ...DEV_USER, passwordHash })
+      .onConflictDoUpdate({ target: users.nik, set: { passwordHash } });
     console.log(`Akun uji siap: NIK ${DEV_USER.nik} (password ada di src/database/seed-dev.ts).`);
   }
 } finally {

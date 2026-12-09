@@ -1,9 +1,6 @@
-import { Link } from 'react-router';
-
 import { Button } from '@/components/ui/button';
 import { errorMessage } from '@/lib/api-client';
 
-import { CHANGE_PASSWORD_PATH } from './require-auth';
 import { useLogout, useMe } from './use-auth';
 
 export function ProfilePage() {
@@ -35,13 +32,9 @@ export function ProfilePage() {
         </p>
       )}
 
-      <Button asChild variant="outline" className="mt-4 w-full">
-        <Link to={CHANGE_PASSWORD_PATH}>Ganti password</Link>
-      </Button>
-
       <Button
         variant="outline"
-        className="text-fail mt-3 w-full"
+        className="text-fail mt-4 w-full"
         disabled={logout.isPending}
         onClick={() => logout.mutate()}
       >

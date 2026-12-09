@@ -60,13 +60,7 @@ export class SessionService {
 
   async findUser(token: string): Promise<AuthUser | null> {
     const [user] = await this.db
-      .select({
-        id: users.id,
-        nik: users.nik,
-        name: users.name,
-        role: users.role,
-        mustChangePassword: users.mustChangePassword,
-      })
+      .select({ id: users.id, nik: users.nik, name: users.name, role: users.role })
       .from(sessions)
       .innerJoin(users, eq(users.id, sessions.userId))
       .where(

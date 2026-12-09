@@ -6,14 +6,9 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { ERROR_CODES, type UserRole } from '@rqc/shared';
+import type { UserRole } from '@rqc/shared';
 
-import {
-  ALLOW_PENDING_PASSWORD_KEY,
-  type AuthedRequest,
-  IS_PUBLIC_KEY,
-  ROLES_KEY,
-} from './auth.decorators.js';
+import { type AuthedRequest, IS_PUBLIC_KEY, ROLES_KEY } from './auth.decorators.js';
 import { SessionService } from './session.service.js';
 
 @Injectable()
@@ -31,17 +26,6 @@ export class SessionGuard implements CanActivate {
     const token = this.sessions.readCookie(request);
     const user = token ? await this.sessions.findUser(token) : null;
     if (!user) throw new UnauthorizedException('Silakan masuk kembali');
-
-    // Password bersama dari import tidak boleh dipakai untuk bekerja.
-    if (
-      user.mustChangePassword &&
-      !this.reflector.getAllAndOverride<boolean>(ALLOW_PENDING_PASSWORD_KEY, targets)
-    ) {
-      throw new ForbiddenException({
-        code: ERROR_CODES.PASSWORD_CHANGE_REQUIRED,
-        message: 'Ganti password terlebih dahulu',
-      });
-    }
 
     const roles = this.reflector.getAllAndOverride<UserRole[] | undefined>(ROLES_KEY, targets);
     if (roles && !roles.includes(user.role)) {

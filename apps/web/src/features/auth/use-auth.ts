@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AuthUser } from '@rqc/shared';
-import type { ChangePasswordInput, LoginInput } from '@rqc/validation';
+import type { LoginInput } from '@rqc/validation';
 
 import { ApiError, apiRequest } from '@/lib/api-client';
 
@@ -35,21 +35,6 @@ export function useLogin() {
       queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== 'auth' });
       queryClient.setQueryData(ME_KEY, user);
     },
-  });
-}
-
-export function useChangePassword() {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: async (input: ChangePasswordInput) =>
-      (
-        await apiRequest<AuthUser>('/auth/change-password', {
-          method: 'POST',
-          body: JSON.stringify(input),
-        })
-      ).data,
-    onSuccess: (user) => queryClient.setQueryData(ME_KEY, user),
   });
 }
 

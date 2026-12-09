@@ -1,23 +1,14 @@
-import { Navigate, Outlet, useLocation } from 'react-router';
+import { Navigate, Outlet } from 'react-router';
 
 import { Button } from '@/components/ui/button';
 import { errorMessage } from '@/lib/api-client';
 
 import { useMe } from './use-auth';
 
-export const CHANGE_PASSWORD_PATH = '/change-password';
-
 export function RequireAuth() {
   const me = useMe();
-  const { pathname } = useLocation();
 
-  if (me.data) {
-    // API juga menolak semua route kerja; ini hanya agar pengguna tidak melihat error.
-    if (me.data.mustChangePassword && pathname !== CHANGE_PASSWORD_PATH) {
-      return <Navigate to={CHANGE_PASSWORD_PATH} replace />;
-    }
-    return <Outlet />;
-  }
+  if (me.data) return <Outlet />;
   if (me.data === null) return <Navigate to="/login" replace />;
 
   return (

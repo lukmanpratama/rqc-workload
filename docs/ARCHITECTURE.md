@@ -49,12 +49,6 @@ Folder modul lain berisi `.gitkeep` dan diisi saat dikerjakan.
 - Sesi dibuat sendiri (token acak, HMAC-nya di tabel `sessions`) dan password memakai
   Argon2id bawaan Node 24.7+, tanpa dependency tambahan.
 - Pembatasan login disimpan di memori: cukup untuk satu instance API. Redis belum dipakai.
-- Password hasil import atau reset wajib diganti sebelum bekerja (`must_change_password`),
-  karena file import memakai password yang sama untuk banyak orang. Guard sesi yang
-  menegakkannya; layar web hanya mengarahkan.
-- Ganti password mencabut semua sesi pengguna, lalu membuat sesi baru untuk perangkat itu.
-- Role disimpan sebagai enum (`ADMIN`, `RQC`, `SPV`), bukan tabel `roles`: belum ada
-  kebutuhan mengatur hak akses per role dari aplikasi.
 
 ## Belum dikerjakan
 

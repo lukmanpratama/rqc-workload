@@ -16,7 +16,7 @@ Struktur production tidak boleh diubah manual.
 
 | Tabel | Isi |
 | --- | --- |
-| `users` | NIK, nama, role (`ADMIN`, `RQC`, `SPV`), hash password, `must_change_password` |
+| `users` | NIK, nama, role (`ADMIN`, `RQC`, `SPV`), hash password |
 | `sessions` | Sesi login; hanya HMAC token yang disimpan |
 | `factories`, `cells` | Factory 1-4; Cell dibuat saat pertama kali dipilih RQC |
 | `activities`, `activity_schedules` | Master checklist dan jam pelaksanaannya |
@@ -47,13 +47,7 @@ Role disimpan sebagai enum, belum tabel `roles`.
 | --- | --- |
 | `pnpm db:seed` | Factory dan master checklist dari `database/seed/checklist-template.ts` |
 | `pnpm db:import-users "<file.xlsx>"` | User dari kolom NIK, NAME, ROLE, PASSWORD |
-| `pnpm db:reset-password <NIK>` | Password sementara acak untuk satu user (lupa password) |
 | `pnpm db:seed:dev` | Akun uji NIK 999001, khusus development |
 
 Import ulang memperbarui nama dan role. Password lama dipertahankan kecuali diberi
 `--reset-password`. File Excel berisi data karyawan: jangan dimasukkan ke repository.
-
-Password dari import dan dari `db:reset-password` bersifat sementara:
-`must_change_password` bernilai `true` dan pengguna wajib menggantinya sebelum bisa bekerja.
-Reset juga mencabut semua sesi user tersebut. `db:reset-password` menampilkan password
-sementara satu kali di layar; berikan langsung kepada pemiliknya.
