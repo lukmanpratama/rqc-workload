@@ -1,0 +1,18 @@
+node_modules/
+dist/
+dev-dist/
+coverage/
+.turbo/
+*.tsbuildinfo
+
+# Environment: hanya file contoh yang boleh masuk Git
+.env
+.env.*
+!.env.example
+
+# Upload lokal
+storage/
+
+*.log
+.DS_Store
+Thumbs.db

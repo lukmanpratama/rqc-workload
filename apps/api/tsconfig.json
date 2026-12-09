@@ -1,0 +1,10 @@
+{
+  "extends": "@rqc/config/typescript/node.json",
+  "compilerOptions": {
+    "types": ["node"],
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+    "allowImportingTsExtensions": false
+  },
+  "include": ["src", "test", "drizzle.config.ts", "vitest.config.ts"]
+}

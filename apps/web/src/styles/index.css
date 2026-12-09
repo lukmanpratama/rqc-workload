@@ -1,0 +1,29 @@
+@import 'tailwindcss';
+
+/* Navy untuk header, satu biru aksen, status hanya untuk makna. */
+@theme {
+  --color-canvas: #f4f6fb;
+  --color-surface: #ffffff;
+  --color-line: #dbe2ef;
+  --color-ink: #101c36;
+  --color-muted: #55627c;
+  --color-brand: #0b2a5b;
+  --color-accent: #0f4cbd;
+  --color-accent-ink: #ffffff;
+  --color-accent-soft: #ebf2ff;
+  --color-ok: #17663a;
+  --color-ok-soft: #e5f4ea;
+  --color-fail: #b3261e;
+  --color-fail-soft: #fdeceb;
+}
+
+@layer base {
+  body {
+    @apply bg-canvas text-ink min-h-dvh text-base antialiased;
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  }
+
+  :focus-visible {
+    @apply outline-accent outline-2 outline-offset-2;
+  }
+}

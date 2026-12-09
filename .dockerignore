@@ -1,0 +1,10 @@
+.git
+.turbo
+**/node_modules
+**/dist
+**/coverage
+**/storage
+# Secret dan konfigurasi lokal tidak boleh masuk image
+**/.env
+**/.env.*
+!**/.env.example

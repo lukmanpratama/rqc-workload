@@ -1,0 +1,4 @@
+{
+  "extends": "@rqc/config/typescript/node.json",
+  "include": ["src"]
+}
