@@ -40,10 +40,10 @@ export function AppLayout() {
         </div>
       </header>
 
-      {/* Mobile: tab di bawah, terjangkau ibu jari. Desktop: tab di bawah header. */}
+      {/* Tab di bawah layar di semua ukuran, terjangkau ibu jari. */}
       <nav
         aria-label="Menu utama"
-        className="border-line bg-surface fixed inset-x-0 bottom-0 z-10 border-t pb-[env(safe-area-inset-bottom)] md:static md:border-t-0 md:border-b"
+        className="border-line bg-surface fixed inset-x-0 bottom-0 z-10 border-t pb-[env(safe-area-inset-bottom)]"
       >
         <ul className="mx-auto grid max-w-3xl grid-cols-3">
           {NAV_ITEMS.map(({ to, label, Icon }) => (
@@ -53,7 +53,7 @@ export function AppLayout() {
                 end={to === '/'}
                 className={({ isActive }) =>
                   cn(
-                    'flex min-h-16 flex-col items-center justify-center text-xs md:min-h-12 md:flex-row md:gap-2 md:text-sm',
+                    'flex min-h-16 flex-col items-center justify-center text-xs',
                     isActive ? 'text-accent font-semibold' : 'text-muted',
                   )
                 }
@@ -65,7 +65,7 @@ export function AppLayout() {
                     <span
                       aria-hidden="true"
                       className={cn(
-                        'mt-1 h-1 w-12 rounded-full md:hidden',
+                        'mt-1 h-1 w-12 rounded-full',
                         isActive && 'bg-accent',
                       )}
                     />
@@ -77,7 +77,7 @@ export function AppLayout() {
         </ul>
       </nav>
 
-      <main className="bg-canvas relative mx-auto -mt-3 max-w-3xl rounded-t-2xl px-4 pt-5 pb-28 md:mt-0 md:pb-8">
+      <main className="bg-canvas relative mx-auto -mt-3 max-w-3xl rounded-t-2xl px-4 pt-5 pb-28">
         <Outlet />
       </main>
 
