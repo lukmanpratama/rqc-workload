@@ -7,6 +7,10 @@ export const dashboardQuerySchema = z.object({
   from: isoDate.optional(),
   to: isoDate.optional(),
   factory: z.string().trim().max(50).optional(),
+  /** Nomor Cell, mis. 2 untuk Cell 02. */
+  cell: z.coerce.number().int().min(1).max(999).optional(),
+  /** NIK RQC. */
+  rqc: z.string().trim().max(30).optional(),
 });
 
 export type DashboardQuery = z.infer<typeof dashboardQuerySchema>;

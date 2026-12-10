@@ -23,11 +23,32 @@ export interface DashboardAreaDto extends DashboardCounts {
   processes: DashboardProcessDto[];
 }
 
+/** Satu baris peringkat. `name` adalah yang diperingkat, `detail` keterangan tambahan. */
+export interface DashboardRankDto extends DashboardCounts {
+  name: string;
+  detail: string;
+}
+
+/** Peringkat dengan Not OK terbanyak (hanya yang punya Not OK), maksimal 5 baris. */
+export interface DashboardTopDto {
+  factories: DashboardRankDto[];
+  cells: DashboardRankDto[];
+  points: DashboardRankDto[];
+  rqcs: DashboardRankDto[];
+}
+
 export interface DashboardOverviewDto {
   from: string;
   to: string;
   factory: string;
+  /** Nomor Cell terpilih, kosong bila semua. */
+  cell: string;
+  /** NIK RQC terpilih, kosong bila semua. */
+  rqc: string;
   factories: string[];
+  cellOptions: number[];
+  rqcOptions: { nik: string; name: string }[];
+  top: DashboardTopDto;
   summary: DashboardCounts;
   areas: DashboardAreaDto[];
 }

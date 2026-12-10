@@ -1,4 +1,4 @@
-import type { DashboardCounts, DashboardFindingDto } from '@rqc/shared';
+import type { DashboardCounts, DashboardFindingDto, DashboardRankDto } from '@rqc/shared';
 import { useState } from 'react';
 import { Link } from 'react-router';
 
@@ -66,6 +66,35 @@ function SummaryCard({
       <p className="text-ink mt-1 text-sm">{countOf(counts, result)} checklist</p>
       <p className="mt-1 text-xs">Klik untuk detail →</p>
     </button>
+  );
+}
+
+function TopList({ title, rows }: { title: string; rows: DashboardRankDto[] }) {
+  return (
+    <section className="border-line bg-surface rounded-xl border p-3">
+      <h3 className="text-sm font-bold">{title}</h3>
+      {rows.length === 0 ? (
+        <p className="text-muted mt-2 text-sm">Belum ada Not OK.</p>
+      ) : (
+        <ol className="mt-2 space-y-2">
+          {rows.map((row, index) => (
+            <li key={`${row.name}|${row.detail}`} className="flex items-start gap-2 text-sm">
+              <span className="bg-fail-soft text-fail flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-bold">
+                {index + 1}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold break-words">{row.name}</span>
+                {row.detail && <span className="text-muted block text-xs">{row.detail}</span>}
+              </span>
+              <span className="text-fail shrink-0 text-right text-xs font-bold">
+                {row.notOk} Not OK
+                <span className="text-muted block font-normal">{pct(row.notOkPct)}</span>
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
   );
 }
 
@@ -292,6 +321,8 @@ export function DashboardViewPage() {
     from: '',
     to: '',
     factory: '',
+    cell: '',
+    rqc: '',
   });
   const [result, setResult] = useState<Result | null>(null);
   const overview = useOverview(filters);
@@ -336,7 +367,7 @@ export function DashboardViewPage() {
               onChange={(event) => setFilters({ ...filters, to: event.target.value })}
             />
           </div>
-          <div className="col-span-2">
+          <div>
             <label htmlFor="factory" className={labelClass}>
               Factory
             </label>
@@ -350,6 +381,42 @@ export function DashboardViewPage() {
               {data?.factories.map((name) => (
                 <option key={name} value={name}>
                   {name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="cell" className={labelClass}>
+              Cell
+            </label>
+            <select
+              id="cell"
+              className={inputClass}
+              value={filters.cell}
+              onChange={(event) => setFilters({ ...filters, cell: event.target.value })}
+            >
+              <option value="">Semua Cell</option>
+              {data?.cellOptions.map((number) => (
+                <option key={number} value={number}>
+                  {`Cell ${String(number).padStart(2, '0')}`}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="col-span-2">
+            <label htmlFor="rqc" className={labelClass}>
+              Nama RQC
+            </label>
+            <select
+              id="rqc"
+              className={inputClass}
+              value={filters.rqc}
+              onChange={(event) => setFilters({ ...filters, rqc: event.target.value })}
+            >
+              <option value="">Semua RQC</option>
+              {data?.rqcOptions.map((rqc) => (
+                <option key={rqc.nik} value={rqc.nik}>
+                  {rqc.name} ({rqc.nik})
                 </option>
               ))}
             </select>
@@ -380,13 +447,23 @@ export function DashboardViewPage() {
               />
             </div>
 
+            <div className="space-y-3">
+              <h2 className="text-lg font-bold">Top 5 Not OK</h2>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <TopList title="Top Factory" rows={data.top.factories} />
+                <TopList title="Top Cell" rows={data.top.cells} />
+                <TopList title="Top Point" rows={data.top.points} />
+                <TopList title="Top RQC" rows={data.top.rqcs} />
+              </div>
+            </div>
+
             {result ? (
               <section className="space-y-3">
                 <h2 className="text-lg font-bold">
                   Daftar proses {result === 'OK' ? 'OK' : 'Not OK'}
                 </h2>
                 <ResultTree
-                  key={`${result}|${filters.from}|${filters.to}|${filters.factory}`}
+                  key={`${result}|${filters.from}|${filters.to}|${filters.factory}|${filters.cell}|${filters.rqc}`}
                   result={result}
                   areas={data.areas}
                   filters={filters}
