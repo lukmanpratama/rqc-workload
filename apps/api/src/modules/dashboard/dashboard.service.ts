@@ -8,9 +8,23 @@ import type {
   DashboardOverviewDto,
   DashboardPointDto,
   DashboardProcessDto,
+  DashboardRankDto,
+  DashboardTopDto,
 } from '@rqc/shared';
 import type { DashboardQuery, DashboardRowsQuery } from '@rqc/validation';
-import { and, asc, count, desc, eq, gte, inArray, isNotNull, lte, type SQL } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNotNull,
+  lte,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
 
 import type { Env } from '../../config/env.validation.js';
 import { DRIZZLE, type Database } from '../../database/database.provider.js';
@@ -72,7 +86,104 @@ export class DashboardService {
       gte(dailyChecklists.checklistDate, from),
       lte(dailyChecklists.checklistDate, to),
       ...(query.factory ? [eq(factories.name, query.factory)] : []),
+      ...(query.cell ? [eq(cells.number, query.cell)] : []),
+      ...(query.rqc ? [eq(users.nik, query.rqc)] : []),
     ];
+  }
+
+  /** Point yang dihitung dashboard (sudah terfilter), dipakai untuk peringkat dan pilihan filter. */
+  private scoped(query: DashboardQuery, from: string, to: string) {
+    return this.db
+      .select({
+        title: checklistItems.title,
+        area: checklistItems.area,
+        process: checklistItems.process,
+        result: checklistItems.result,
+        factory: sql<string>`${factories.name}`.as('factory'),
+        cell: cells.number,
+        nik: users.nik,
+        rqc: sql<string>`${users.name}`.as('rqc'),
+      })
+      .from(checklistItems)
+      .innerJoin(dailyCellChecks, eq(dailyCellChecks.id, checklistItems.dailyCellCheckId))
+      .innerJoin(dailyChecklists, eq(dailyChecklists.id, dailyCellChecks.dailyChecklistId))
+      .innerJoin(users, eq(users.id, dailyChecklists.userId))
+      .innerJoin(cells, eq(cells.id, dailyCellChecks.cellId))
+      .innerJoin(factories, eq(factories.id, cells.factoryId))
+      .where(and(...this.filters(query, from, to)))
+      .as('scoped');
+  }
+
+  private async cellOptions(query: DashboardQuery, from: string, to: string): Promise<number[]> {
+    const s = this.scoped({ ...query, cell: undefined }, from, to);
+    const rows = await this.db
+      .select({ cell: s.cell })
+      .from(s)
+      .groupBy(s.cell)
+      .orderBy(asc(s.cell));
+    return rows.map((row) => row.cell);
+  }
+
+  private async rqcOptions(query: DashboardQuery, from: string, to: string) {
+    const s = this.scoped({ ...query, rqc: undefined }, from, to);
+    return this.db
+      .select({ nik: s.nik, name: s.rqc })
+      .from(s)
+      .groupBy(s.nik, s.rqc)
+      .orderBy(asc(s.rqc));
+  }
+
+  /** Top 5 dengan Not OK terbanyak (seri: persentase Not OK lebih tinggi, lalu nama). */
+  private async top(query: DashboardQuery, from: string, to: string): Promise<DashboardTopDto> {
+    const s = this.scoped(query, from, to);
+    const ok = sql<number>`count(*) filter (where ${s.result} = 'OK')`.mapWith(Number);
+    const notOk = sql<number>`count(*) filter (where ${s.result} = 'NOT_OK')`.mapWith(Number);
+    const order = [desc(notOk), desc(sql`${notOk}::float / count(*)`)];
+    const toRank = (rows: { name: string; detail: string; ok: number; notOk: number }[]) =>
+      rows
+        .filter((row) => row.notOk > 0)
+        .map((row): DashboardRankDto => ({
+          name: row.name,
+          detail: row.detail,
+          ...toCounts(row.ok, row.notOk),
+        }));
+
+    const cellName = sql<string>`${s.factory} || ' · Cell ' || lpad(${s.cell}::text, 2, '0')`;
+    const pointDetail = sql<string>`${s.area} || ' · ' || coalesce(nullif(${s.process}, ''), ${NO_PROCESS}::text)`;
+
+    const [factoryRows, cellRows, pointRows, rqcRows] = await Promise.all([
+      this.db
+        .select({ name: s.factory, detail: sql<string>`''`, ok, notOk })
+        .from(s)
+        .groupBy(s.factory)
+        .orderBy(...order, asc(s.factory))
+        .limit(5),
+      this.db
+        .select({ name: cellName, detail: sql<string>`''`, ok, notOk })
+        .from(s)
+        .groupBy(s.factory, s.cell)
+        .orderBy(...order, asc(s.factory), asc(s.cell))
+        .limit(5),
+      this.db
+        .select({ name: s.title, detail: pointDetail, ok, notOk })
+        .from(s)
+        .groupBy(s.title, s.area, s.process)
+        .orderBy(...order, asc(s.title))
+        .limit(5),
+      this.db
+        .select({ name: s.rqc, detail: s.nik, ok, notOk })
+        .from(s)
+        .groupBy(s.rqc, s.nik)
+        .orderBy(...order, asc(s.rqc))
+        .limit(5),
+    ]);
+
+    return {
+      factories: toRank(factoryRows),
+      cells: toRank(cellRows),
+      points: toRank(pointRows),
+      rqcs: toRank(rqcRows),
+    };
   }
 
   async overview(query: DashboardQuery): Promise<DashboardOverviewDto> {
@@ -90,6 +201,7 @@ export class DashboardService {
       .from(checklistItems)
       .innerJoin(dailyCellChecks, eq(dailyCellChecks.id, checklistItems.dailyCellCheckId))
       .innerJoin(dailyChecklists, eq(dailyChecklists.id, dailyCellChecks.dailyChecklistId))
+      .innerJoin(users, eq(users.id, dailyChecklists.userId))
       .innerJoin(cells, eq(cells.id, dailyCellChecks.cellId))
       .innerJoin(factories, eq(factories.id, cells.factoryId))
       .where(and(...this.filters(query, from, to)))
@@ -152,11 +264,22 @@ export class DashboardService {
       .from(factories)
       .orderBy(asc(factories.name));
 
+    const [top, cellOptions, rqcOptions] = await Promise.all([
+      this.top(query, from, to),
+      this.cellOptions(query, from, to),
+      this.rqcOptions(query, from, to),
+    ]);
+
     return {
       from,
       to,
       factory: query.factory ?? '',
+      cell: query.cell ? String(query.cell) : '',
+      rqc: query.rqc ?? '',
       factories: factoryRows.map((row) => row.name),
+      cellOptions,
+      rqcOptions,
+      top,
       summary: toCounts(totalOk, totalNotOk),
       areas: areaList,
     };
@@ -172,10 +295,10 @@ export class DashboardService {
         date: dailyChecklists.checklistDate,
         startTime: checklistItems.startTime,
         endTime: checklistItems.endTime,
-        factory: factories.name,
+        factory: sql<string>`${factories.name}`.as('factory'),
         cell: cells.number,
         nik: users.nik,
-        rqc: users.name,
+        rqc: sql<string>`${users.name}`.as('rqc'),
         result: checklistItems.result,
       })
       .from(checklistItems)

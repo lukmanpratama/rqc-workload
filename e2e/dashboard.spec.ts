@@ -9,8 +9,15 @@ interface Counts {
   okPct: number;
   notOkPct: number;
 }
+interface Rank extends Counts {
+  name: string;
+  detail: string;
+}
 interface Overview {
   summary: Counts;
+  cellOptions: number[];
+  rqcOptions: { nik: string; name: string }[];
+  top: { factories: Rank[]; cells: Rank[]; points: Rank[]; rqcs: Rank[] };
   areas: (Counts & { name: string; processes: (Counts & { points: Counts[] })[] })[];
 }
 
@@ -92,6 +99,53 @@ test.describe('Dashboard View (publik)', () => {
         headers: CSRF,
       });
       expect(response.status(), method).toBeGreaterThanOrEqual(400);
+    }
+  });
+  test('filter Cell dan RQC mempersempit hasil, pilihan filter tersedia', async ({ page }) => {
+    const all = await overview(page.request);
+    for (const cell of all.cellOptions.slice(0, 2)) {
+      const filtered = await overview(page.request, `?cell=${cell}`);
+      expect(filtered.summary.total).toBeLessThanOrEqual(all.summary.total);
+      expect(filtered.summary.total).toBeGreaterThan(0);
+    }
+    for (const rqc of all.rqcOptions.slice(0, 2)) {
+      const filtered = await overview(page.request, `?rqc=${rqc.nik}`);
+      expect(filtered.summary.total).toBeLessThanOrEqual(all.summary.total);
+      expect(filtered.summary.total).toBeGreaterThan(0);
+      for (const row of filtered.top.rqcs) expect(row.detail).toBe(rqc.nik);
+    }
+    expect((await overview(page.request, '?rqc=tidak-ada')).summary.total).toBe(0);
+  });
+
+  test('Top 5: urut Not OK terbanyak, maksimal 5, hanya yang punya Not OK', async ({ page }) => {
+    const { top, summary } = await overview(page.request);
+    for (const list of [top.factories, top.cells, top.points, top.rqcs]) {
+      expect(list.length).toBeLessThanOrEqual(5);
+      expect(list.every((row) => row.notOk > 0)).toBe(true);
+      expect(list.map((row) => row.notOk)).toEqual(
+        [...list.map((row) => row.notOk)].sort((a, b) => b - a),
+      );
+      expect(list.reduce((sum, row) => sum + row.notOk, 0)).toBeLessThanOrEqual(summary.notOk);
+    }
+  });
+
+  test('Top Factory sama dengan jumlah Not OK ringkasan bila semua Factory', async ({ page }) => {
+    const { top, summary } = await overview(page.request);
+    const sum = top.factories.reduce((acc, row) => acc + row.notOk, 0);
+    expect(sum).toBe(summary.notOk);
+  });
+
+  test('Cell tidak valid ditolak (400)', async ({ page }) => {
+    expect((await call(page.request, 'GET', '/dashboard/overview?cell=abc')).status).toBe(400);
+    expect((await call(page.request, 'GET', '/dashboard/overview?cell=0')).status).toBe(400);
+  });
+
+  test('halaman menampilkan filter Cell, Nama RQC, dan Top 5', async ({ page }) => {
+    await page.goto('/dashboard');
+    await expect(page.getByLabel('Cell')).toBeVisible();
+    await expect(page.getByLabel('Nama RQC')).toBeVisible();
+    for (const title of ['Top Factory', 'Top Cell', 'Top Point', 'Top RQC']) {
+      await expect(page.getByRole('heading', { name: title })).toBeVisible();
     }
   });
 });

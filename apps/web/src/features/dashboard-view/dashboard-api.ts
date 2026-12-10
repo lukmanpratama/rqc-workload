@@ -11,6 +11,10 @@ export interface DashboardFilters {
   from: string;
   to: string;
   factory: string;
+  /** Nomor Cell, kosong = semua. */
+  cell: string;
+  /** NIK RQC, kosong = semua. */
+  rqc: string;
 }
 
 export interface PointRef {
