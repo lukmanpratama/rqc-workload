@@ -1,3 +1,13 @@
+import type { UserRole } from '../enums/user-role.js';
+
+export interface UserMasterDto {
+  id: string;
+  nik: string;
+  name: string;
+  role: UserRole;
+  isActive: boolean;
+}
+
 export interface PoMasterDto {
   id: number;
   poNumber: string;

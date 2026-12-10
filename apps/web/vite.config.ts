@@ -7,7 +7,7 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, import.meta.dirname, '');
-  const appName = env.VITE_APP_NAME || 'RQC Workload System';
+  const appName = env.VITE_APP_NAME || 'RQC Checklist';
   // WEB_PORT hanya dibaca di sini; tanpa prefix VITE_ ia tidak masuk bundle.
   const port = Number(env.WEB_PORT || 5173);
 
@@ -20,7 +20,7 @@ export default defineConfig(({ mode }) => {
         includeAssets: ['favicon.ico', 'icons/apple-touch-icon.png'],
         manifest: {
           name: appName,
-          short_name: 'RQC',
+          short_name: 'RQC Checklist',
           description: 'Checklist workload harian RQC',
           lang: 'id',
           start_url: '/',

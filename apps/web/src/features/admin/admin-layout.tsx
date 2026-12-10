@@ -9,6 +9,7 @@ const TABS = [
   { to: '/admin/po', label: 'Master PO' },
   { to: '/admin/defects', label: 'Master Defect' },
   { to: '/admin/points', label: 'Master Point SOP' },
+  { to: '/admin/users', label: 'Master User' },
 ];
 
 /** Kerangka halaman Admin: lebar, berbasis tabel, dipakai di komputer. */

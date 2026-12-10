@@ -8,14 +8,23 @@ import {
   Logger,
   type OnApplicationBootstrap,
   NotFoundException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
-import type { DefectMasterDto, ImportResultDto, PoMasterDto, PointMasterDto } from '@rqc/shared';
+import type {
+  DefectMasterDto,
+  ImportResultDto,
+  PoMasterDto,
+  PointMasterDto,
+  UserMasterDto,
+} from '@rqc/shared';
 import type {
   AdminListQuery,
   DefectMasterInput,
   ImportQuery,
   PoMasterInput,
   PointInput,
+  UserCreateInput,
+  UserUpdateInput,
 } from '@rqc/validation';
 import { ConfigService } from '@nestjs/config';
 import { and, asc, count, eq, ilike, or, sql } from 'drizzle-orm';
@@ -29,7 +38,10 @@ import {
   checklistItems,
   defectMasters,
   poMasters,
+  sessions,
+  users,
 } from '../../database/schema/index.js';
+import { hashPassword } from '../auth/password.js';
 import { decodeCsv, readCsv } from '../../database/seed/csv-reader.js';
 import { toCsv } from './csv.js';
 import { syncDraftCells } from './sync-drafts.js';
@@ -85,6 +97,113 @@ export class AdminMastersService implements OnApplicationBootstrap {
       timeZone: this.config.get('APP_TIMEZONE', { infer: true }),
     }).format(new Date());
     return syncDraftCells(this.db, today);
+  }
+
+  // ---------- Users ----------
+
+  async userList({ q, page, limit }: AdminListQuery): Promise<PaginatedResult<UserMasterDto>> {
+    const where = q ? or(ilike(users.nik, like(q)), ilike(users.name, like(q))) : undefined;
+    const [total] = await this.db.select({ value: count() }).from(users).where(where);
+    const items = await this.db
+      .select({
+        id: users.id,
+        nik: users.nik,
+        name: users.name,
+        role: users.role,
+        isActive: users.isActive,
+      })
+      .from(users)
+      .where(where)
+      .orderBy(asc(users.nik))
+      .limit(limit)
+      .offset((page - 1) * limit);
+    return new PaginatedResult(items, page, limit, total?.value ?? 0);
+  }
+
+  async userCreate(input: UserCreateInput): Promise<UserMasterDto> {
+    const passwordHash = await hashPassword(input.password);
+    const [row] = await guardUnique(
+      () =>
+        this.db
+          .insert(users)
+          .values({
+            nik: input.nik,
+            name: input.name,
+            role: input.role,
+            isActive: input.isActive,
+            passwordHash,
+          })
+          .returning({
+            id: users.id,
+            nik: users.nik,
+            name: users.name,
+            role: users.role,
+            isActive: users.isActive,
+          }),
+      'NIK tersebut sudah terdaftar',
+    );
+    return row!;
+  }
+
+  async userUpdate(
+    id: string,
+    actorId: string,
+    input: UserUpdateInput,
+  ): Promise<UserMasterDto> {
+    if (id === actorId && (input.role !== 'ADMIN' || !input.isActive)) {
+      throw new UnprocessableEntityException(
+        'Admin tidak dapat menonaktifkan atau mengubah perannya sendiri',
+      );
+    }
+
+    const passwordHash = input.password ? await hashPassword(input.password) : undefined;
+    return guardUnique(
+      () =>
+        this.db.transaction(async (tx) => {
+          const activeAdmins = await tx
+            .select({ id: users.id })
+            .from(users)
+            .where(and(eq(users.role, 'ADMIN'), eq(users.isActive, true)))
+            .orderBy(asc(users.id))
+            .for('update');
+          const [current] = await tx.select().from(users).where(eq(users.id, id)).for('update');
+          if (!current) throw new NotFoundException('User tidak ditemukan');
+
+          if (
+            current.role === 'ADMIN' &&
+            current.isActive &&
+            (input.role !== 'ADMIN' || !input.isActive) &&
+            activeAdmins.length <= 1
+          ) {
+            throw new UnprocessableEntityException('Tidak dapat menonaktifkan Admin aktif terakhir');
+          }
+
+          const shouldRevokeSessions =
+            passwordHash !== undefined ||
+            input.role !== current.role ||
+            (current.isActive && !input.isActive);
+          const [row] = await tx
+            .update(users)
+            .set({
+              nik: input.nik,
+              name: input.name,
+              role: input.role,
+              isActive: input.isActive,
+              ...(passwordHash ? { passwordHash } : {}),
+            })
+            .where(eq(users.id, id))
+            .returning({
+              id: users.id,
+              nik: users.nik,
+              name: users.name,
+              role: users.role,
+              isActive: users.isActive,
+            });
+          if (shouldRevokeSessions) await tx.delete(sessions).where(eq(sessions.userId, id));
+          return row!;
+        }),
+      'NIK tersebut sudah terdaftar',
+    );
   }
 
   // ---------- PO ----------

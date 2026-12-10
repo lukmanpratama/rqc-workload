@@ -1,4 +1,4 @@
-import { ACTIVITY_RESULTS, ACTIVITY_TYPES } from '@rqc/shared';
+import { ACTIVITY_RESULTS, ACTIVITY_TYPES, USER_ROLES } from '@rqc/shared';
 import { z } from 'zod';
 
 const text = (max: number) => z.string().trim().max(max, `Maksimal ${max} karakter`);
@@ -13,6 +13,29 @@ export const adminListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(25),
 });
 export type AdminListQuery = z.infer<typeof adminListQuerySchema>;
+
+const userFields = {
+  nik: required(20, 'NIK'),
+  name: required(200, 'Nama'),
+  role: z.enum(USER_ROLES),
+  isActive: z.boolean(),
+};
+
+export const userCreateSchema = z.object({
+  ...userFields,
+  password: z.string().min(8, 'Password minimal 8 karakter').max(200, 'Password terlalu panjang'),
+});
+export type UserCreateInput = z.infer<typeof userCreateSchema>;
+
+export const userUpdateSchema = z.object({
+  ...userFields,
+  password: z
+    .string()
+    .min(8, 'Password minimal 8 karakter')
+    .max(200, 'Password terlalu panjang')
+    .optional(),
+});
+export type UserUpdateInput = z.infer<typeof userUpdateSchema>;
 
 export const poMasterSchema = z.object({
   poNumber: required(30, 'PO'),

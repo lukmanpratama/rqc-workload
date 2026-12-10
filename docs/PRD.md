@@ -3,7 +3,7 @@
 ## Vite + React + NestJS + PostgreSQL
 
 **Document Type:** Product Requirements & Technical Design Specification  
-**Project:** RQC Workload Checklist System  
+**Project:** RQC Checklist
 **Architecture:** Modular Monolith  
 **Repository:** Turborepo Monorepo  
 **Frontend:** Vite + React + TypeScript  
@@ -18,7 +18,7 @@
 
 ## 1.1 Project Objective
 
-Membangun RQC Workload Checklist System sebagai aplikasi digital untuk mencatat, memonitor, dan mengevaluasi aktivitas RQC berdasarkan Cell yang menjadi tanggung jawab masing-masing RQC.
+Membangun RQC Checklist sebagai aplikasi digital untuk mencatat, memonitor, dan mengevaluasi aktivitas RQC berdasarkan Cell yang menjadi tanggung jawab masing-masing RQC.
 
 Sistem dirancang agar dapat dikembangkan menjadi platform Quality Management System yang mendukung berbagai jenis laporan Quality Department.
 
@@ -288,7 +288,7 @@ Commit hanya `.env.example`.
 # ===================================
 
 NODE_ENV=development
-APP_NAME=RQC Workload System
+APP_NAME=RQC Checklist
 APP_TIMEZONE=Asia/Jakarta
 
 # ===================================
@@ -386,7 +386,7 @@ Jangan menggunakan fallback secret yang lemah.
 File: `apps/web/.env.example`
 
 ```env
-VITE_APP_NAME=RQC Workload System
+VITE_APP_NAME=RQC Checklist
 VITE_API_BASE_URL=http://localhost:3001/api/v1
 VITE_APP_ENV=development
 ```
@@ -927,7 +927,7 @@ Profile:
 - Informasi akun RQC.
 - Logout.
 
-Daily Checklist (RQC Workload) dibuka dari Home, bukan menu tersendiri. Isinya:
+Daily Checklist dibuka dari Home, bukan menu tersendiri. Isinya:
 daftar Cell, informasi produksi, jadwal aktivitas, dan hasil OK / NOT OK / NA.
 
 ## 11.2 Admin Navigation
@@ -1220,7 +1220,7 @@ Ikuti dokumen ini sebagai spesifikasi utama.
 - Activity Schedule.
 - Production Order.
 
-### Phase 4 — RQC Workload
+### Phase 4 — RQC Checklist
 
 - Daily Checklist.
 - Multi-Cell.

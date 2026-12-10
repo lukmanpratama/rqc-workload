@@ -64,7 +64,7 @@ services:
       context: .
       dockerfile: infrastructure/docker/web.Dockerfile
       args:
-        VITE_APP_NAME: ${APP_NAME:-RQC Workload System}
+        VITE_APP_NAME: ${APP_NAME:-RQC Checklist}
         # Satu origin lewat Nginx, jadi cukup path relatif.
         VITE_API_BASE_URL: /api/v1
         VITE_APP_ENV: production

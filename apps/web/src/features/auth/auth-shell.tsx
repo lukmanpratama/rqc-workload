@@ -6,7 +6,7 @@ export function AuthShell({ subtitle, children }: { subtitle: string; children: 
     <>
       <header className="bg-brand px-6 pt-14 pb-12 text-white">
         <div className="mx-auto max-w-sm">
-          <h1 className="text-2xl font-bold">RQC Workload</h1>
+          <h1 className="text-2xl font-bold">RQC Checklist</h1>
           <p className="mt-1 text-white/80">{subtitle}</p>
         </div>
       </header>

@@ -3,7 +3,12 @@ import { createBrowserRouter, Navigate } from 'react-router';
 import { AppLayout } from '@/app/layouts/app-layout';
 import { AdminLayout } from '@/features/admin/admin-layout';
 import { ChecklistsPage } from '@/features/admin/checklists-page';
-import { DefectMasterPage, PoMasterPage, PointMasterPage } from '@/features/admin/master-pages';
+import {
+  DefectMasterPage,
+  PoMasterPage,
+  PointMasterPage,
+  UserMasterPage,
+} from '@/features/admin/master-pages';
 import { UnavailablePage } from '@/components/feedback/unavailable-page';
 import { LoginPage } from '@/features/auth/login-page';
 import { ProfilePage } from '@/features/auth/profile-page';
@@ -31,6 +36,7 @@ export const router = createBrowserRouter([
           { path: 'po', element: <PoMasterPage /> },
           { path: 'defects', element: <DefectMasterPage /> },
           { path: 'points', element: <PointMasterPage /> },
+          { path: 'users', element: <UserMasterPage /> },
         ],
       },
     ],
@@ -45,7 +51,7 @@ export const router = createBrowserRouter([
           {
             path: 'workload',
             element: <WorkloadPage />,
-            handle: { title: 'RQC Workload', backTo: '/' },
+            handle: { title: 'RQC Checklist', backTo: '/' },
           },
           {
             path: 'history',

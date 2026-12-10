@@ -9,11 +9,13 @@ import { adminApi, exportUrl, useAdminList, useAdminMutation, useAdminPage } fro
 export interface Field {
   name: string;
   label: string;
-  type?: 'text' | 'number' | 'time' | 'select' | 'checkbox' | 'textarea';
+  type?: 'text' | 'number' | 'time' | 'password' | 'select' | 'checkbox' | 'textarea';
   options?: { value: string; label: string }[];
   /** Saran isian untuk kolom teks bebas. */
   suggestions?: string[];
   required?: boolean;
+  requiredOnCreate?: boolean;
+  omitIfEmpty?: boolean;
   maxLength?: number;
   wide?: boolean;
 }
@@ -41,17 +43,27 @@ interface Props<T extends Row> {
   importable?: boolean;
   describe: (row: T) => string;
   note?: ReactNode;
+  deletable?: boolean;
 }
 
 const PAGE_SIZE = 25;
 
-function payload(fields: Field[], values: FormValues): Record<string, unknown> {
+function payload(
+  fields: Field[],
+  values: FormValues,
+): Record<string, unknown> {
   return Object.fromEntries(
-    fields.map((field) => {
+    fields.flatMap((field): [string, unknown][] => {
       const value = values[field.name];
-      if (field.type === 'number') return [field.name, Number(value)];
-      if (field.type === 'checkbox') return [field.name, value === true];
-      return [field.name, typeof value === 'string' ? value.trim() : value];
+      if (field.omitIfEmpty && value === '') return [];
+      if (field.type === 'number') return [[field.name, Number(value)]];
+      if (field.type === 'checkbox') return [[field.name, value === true]];
+      return [
+        [
+          field.name,
+          typeof value === 'string' && field.type !== 'password' ? value.trim() : value,
+        ],
+      ];
     }),
   );
 }
@@ -59,10 +71,12 @@ function payload(fields: Field[], values: FormValues): Record<string, unknown> {
 function FormField({
   field,
   value,
+  required,
   onChange,
 }: {
   field: Field;
   value: string | boolean;
+  required: boolean;
   onChange: (value: string | boolean) => void;
 }) {
   const id = `field-${field.name}`;
@@ -86,7 +100,7 @@ function FormField({
     <div className={field.wide ? 'sm:col-span-2' : undefined}>
       <label htmlFor={id} className={labelClass}>
         {field.label}
-        {field.required && <span className="text-fail"> *</span>}
+        {required && <span className="text-fail"> *</span>}
       </label>
       {field.type === 'select' ? (
         <select
@@ -115,8 +129,9 @@ function FormField({
             id={id}
             type={field.type ?? 'text'}
             className={inputClass}
-            required={field.required}
+            required={required}
             maxLength={field.maxLength}
+            autoComplete={field.type === 'password' ? 'new-password' : undefined}
             list={field.suggestions ? listId : undefined}
             min={field.type === 'number' ? 1 : undefined}
             value={String(value)}
@@ -137,7 +152,7 @@ function FormField({
 
 /**
  * Tabel master dengan cari, tambah, ubah, hapus, import, dan ekspor CSV.
- * Dipakai bersama oleh Master PO, Master Defect, dan Master Point SOP.
+ * Dipakai bersama oleh Master PO, Master Defect, Master Point SOP, dan Master User.
  */
 export function MasterManager<T extends Row>({
   title,
@@ -151,6 +166,7 @@ export function MasterManager<T extends Row>({
   importable = false,
   describe,
   note,
+  deletable = true,
 }: Props<T>) {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -300,6 +316,7 @@ export function MasterManager<T extends Row>({
               key={field.name}
               field={field}
               value={editing.values[field.name] ?? ''}
+              required={field.required || (field.requiredOnCreate === true && editing.id === null)}
               onChange={(value) =>
                 setEditing({ ...editing, values: { ...editing.values, [field.name]: value } })
               }
@@ -358,13 +375,15 @@ export function MasterManager<T extends Row>({
                   >
                     Ubah
                   </button>
-                  <button
-                    type="button"
-                    className="text-fail px-2 py-1 font-semibold"
-                    onClick={() => onDelete(row)}
-                  >
-                    Hapus
-                  </button>
+                  {deletable && (
+                    <button
+                      type="button"
+                      className="text-fail px-2 py-1 font-semibold"
+                      onClick={() => onDelete(row)}
+                    >
+                      Hapus
+                    </button>
+                  )}
                 </td>
               </tr>
             ))}

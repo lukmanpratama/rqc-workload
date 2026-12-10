@@ -3,7 +3,7 @@ import type {
   ApiSuccess,
   ChecklistDto,
   DefectOptionDto,
-  PoOptionDto,
+  ModelOptionDto,
   TodayDto,
 } from '@rqc/shared';
 import type {
@@ -45,14 +45,14 @@ export const workloadApi = {
   submitCell: (cellCheckId: string) => send('POST', `cells/${cellCheckId}/submit`),
 };
 
-/** Pilihan PO untuk satu Cell. Tanpa kata kunci: PO milik Cell itu. */
-export function usePoOptions(cellCheckId: string, query: string, enabled: boolean) {
+/** Semua Model dari master, tanpa filter Factory atau Cell. */
+export function useModelOptions(cellCheckId: string, query: string, enabled: boolean) {
   return useQuery({
-    queryKey: ['workload', 'po-options', cellCheckId, query],
+    queryKey: ['workload', 'model-options', cellCheckId, query],
     queryFn: async ({ signal }) =>
       (
-        await apiRequest<PoOptionDto[]>(
-          `/workload/cells/${cellCheckId}/po-options?q=${encodeURIComponent(query)}`,
+        await apiRequest<ModelOptionDto[]>(
+          `/workload/cells/${cellCheckId}/model-options?q=${encodeURIComponent(query)}`,
           { signal },
         )
       ).data,

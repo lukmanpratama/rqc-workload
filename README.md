@@ -1,4 +1,4 @@
-# RQC Workload Checklist System
+# RQC Checklist
 
 Aplikasi untuk mencatat dan memonitor aktivitas RQC per Cell.
 Status: RQC bisa login, mengisi Daily Checklist (termasuk defect dan foto), mengirim, dan

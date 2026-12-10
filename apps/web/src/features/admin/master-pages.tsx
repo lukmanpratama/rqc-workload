@@ -1,4 +1,4 @@
-import type { DefectMasterDto, PoMasterDto, PointMasterDto } from '@rqc/shared';
+import type { DefectMasterDto, PoMasterDto, PointMasterDto, UserMasterDto } from '@rqc/shared';
 
 import { Badge } from '@/components/ui/badge';
 
@@ -146,6 +146,69 @@ export function PointMasterPage() {
             </Badge>
           ),
         },
+        {
+          header: 'Status',
+          cell: (row) => (
+            <Badge tone={row.isActive ? 'ok' : 'neutral'}>
+              {row.isActive ? 'Aktif' : 'Nonaktif'}
+            </Badge>
+          ),
+        },
+      ]}
+    />
+  );
+}
+
+export function UserMasterPage() {
+  return (
+    <MasterManager<UserMasterDto>
+      title="Master User"
+      path="users"
+      note="Password wajib diisi saat membuat akun. Saat mengubah akun, isi Password baru hanya jika ingin meresetnya. Akun yang dinonaktifkan tidak dapat masuk."
+      blank={{
+        nik: '',
+        name: '',
+        role: 'RQC',
+        isActive: true,
+        password: '',
+      }}
+      toForm={(row) => ({
+        nik: row.nik,
+        name: row.name,
+        role: row.role,
+        isActive: row.isActive,
+        password: '',
+      })}
+      describe={(row) => `${row.nik} · ${row.name}`}
+      deletable={false}
+      fields={[
+        { name: 'nik', label: 'NIK', required: true, maxLength: 20 },
+        { name: 'name', label: 'Nama', required: true, maxLength: 200 },
+        {
+          name: 'role',
+          label: 'Peran',
+          type: 'select',
+          options: [
+            { value: 'RQC', label: 'RQC' },
+            { value: 'SPV', label: 'SPV' },
+            { value: 'ADMIN', label: 'Admin' },
+          ],
+        },
+        { name: 'isActive', label: 'Aktif (dapat masuk)', type: 'checkbox' },
+        {
+          name: 'password',
+          label: 'Password awal / baru',
+          type: 'password',
+          requiredOnCreate: true,
+          omitIfEmpty: true,
+          maxLength: 200,
+          wide: true,
+        },
+      ]}
+      columns={[
+        { header: 'NIK', cell: (row) => row.nik },
+        { header: 'Nama', cell: (row) => row.name },
+        { header: 'Peran', cell: (row) => row.role },
         {
           header: 'Status',
           cell: (row) => (

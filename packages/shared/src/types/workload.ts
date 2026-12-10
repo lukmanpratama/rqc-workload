@@ -35,6 +35,10 @@ export interface PoOptionDto {
   cellCode: string;
 }
 
+export interface ModelOptionDto {
+  model: string;
+}
+
 export interface DefectOptionDto {
   area: string;
   name: string;

@@ -91,6 +91,15 @@ export class WorkloadController {
     return this.workload.poOptions(user.id, id, query.q);
   }
 
+  @Get('cells/:id/model-options')
+  modelOptions(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query(new ZodValidationPipe(poSearchQuerySchema)) query: PoSearchQuery,
+  ) {
+    return this.workload.modelOptions(user.id, id, query.q);
+  }
+
   @Post('cells/:id/submit')
   @HttpCode(200)
   @ResponseMessage('Cell terkirim')

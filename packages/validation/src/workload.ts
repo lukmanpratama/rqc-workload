@@ -12,13 +12,14 @@ export const addCellsSchema = z.object({
   cells: z.array(cellSelectionSchema).min(1, 'Pilih minimal satu Cell').max(20),
 });
 
-/** PO dipilih dari master; Article, Model, dan Destination ikut terisi. null mengosongkan. */
-export const updateCellSchema = z.object({
-  poMasterId: z.int().positive().nullable(),
-});
+/** Pilih Model secara global; PO lama tetap diterima untuk kompatibilitas client sebelumnya. */
+export const updateCellSchema = z.union([
+  z.object({ model: z.string().trim().min(1).max(100).nullable() }).strict(),
+  z.object({ poMasterId: z.int().positive().nullable() }).strict(),
+]);
 
 export const poSearchQuerySchema = z.object({
-  q: z.string().trim().max(30).default(''),
+  q: z.string().trim().max(100).default(''),
 });
 
 /** `result` untuk point tanpa sub-point; `detail` untuk satu sub-point. */

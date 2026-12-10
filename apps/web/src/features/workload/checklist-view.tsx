@@ -14,16 +14,16 @@ import { TimeBlock } from './time-block';
 import { useChecklistMutation, useRemoveCell, workloadApi } from './workload-api';
 
 function ProductionInfo({ cell, readOnly }: { cell: CellCheckDto; readOnly: boolean }) {
-  const summary = [cell.poNumber, cell.article, cell.model].filter(Boolean).join(' · ');
+  const summary = cell.model;
 
   return (
     <details
       className="border-line bg-surface rounded-xl border"
-      open={!readOnly && !cell.poNumber}
+      open={!readOnly && !cell.model}
     >
       <summary className="min-h-11 cursor-pointer p-3">
         <span className="font-semibold">Informasi produksi</span>
-        <span className="text-muted block text-sm">{summary || 'PO belum dipilih'}</span>
+        <span className="text-muted block text-sm">{summary || 'Model belum dipilih'}</span>
       </summary>
       <div className="border-line border-t p-3">
         <PoPicker cell={cell} readOnly={readOnly} />

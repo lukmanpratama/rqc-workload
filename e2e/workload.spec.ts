@@ -117,14 +117,14 @@ test.describe('Checklist RQC', () => {
 
     test('Cell terkirim tidak bisa diubah atau dihapus (409)', async ({ page }) => {
       const { cell, items } = await freshCell(page.request);
-      const options = await call<{ id: number }[]>(
+      const options = await call<{ model: string }[]>(
         page.request,
         'GET',
-        `/workload/cells/${cell.id}/po-options`,
+        `/workload/cells/${cell.id}/model-options`,
       );
-      test.skip(options.body.data.length === 0, 'Master PO untuk Factory 1 Cell 02 kosong');
+      test.skip(options.body.data.length === 0, 'Master Model kosong');
       await call(page.request, 'PATCH', `/workload/cells/${cell.id}`, {
-        poMasterId: options.body.data[0]!.id,
+        model: options.body.data[0]!.model,
       });
 
       for (const item of items as ItemDto[]) await patch(page.request, item.id, { result: 'OK' });

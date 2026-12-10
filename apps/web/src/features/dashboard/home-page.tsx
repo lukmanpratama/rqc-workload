@@ -113,7 +113,7 @@ export function HomePage() {
                 <ClipboardCheckIcon />
               </span>
               <span className="mr-auto">
-                <span className="block font-bold">RQC Workload</span>
+                <span className="block font-bold">RQC Checklist</span>
                 <span className="text-muted block text-sm">Daily Checklist RQC</span>
               </span>
               <ChevronRightIcon className="text-accent" />

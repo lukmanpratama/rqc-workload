@@ -43,9 +43,10 @@ Bentuk `data` ada di `packages/shared/src/types/workload.ts`, bentuk request di
 | GET | `/workload/history` | `from`, `to`, `status`, `page`, `limit` |
 | POST | `/workload/daily` | `{ cells: [{ factoryId, cellNumber }] }`; buat atau tambah Cell |
 | GET | `/workload/daily/:id` | Detail checklist |
-| PATCH | `/workload/cells/:id` | `{ poMasterId }` dari master PO (null = kosongkan); Article, Model, Destination ikut terisi |
+| PATCH | `/workload/cells/:id` | `{ model }` dari daftar Model global (null = kosongkan); pilihan hanya menyimpan Model. `{ poMasterId }` lama tetap didukung |
 | DELETE | `/workload/cells/:id` | Hapus Cell yang belum dikirim |
-| GET | `/workload/cells/:id/po-options` | `q` = awal nomor PO. Tanpa `q`: PO milik Cell itu |
+| GET | `/workload/cells/:id/model-options` | Model unik dari seluruh master, tidak terikat Factory/Cell; `q` mencari awalan Model |
+| GET | `/workload/cells/:id/po-options` | Endpoint lama; `q` mencari awalan Model. Tanpa `q`: PO untuk Cell itu |
 | POST | `/workload/cells/:id/submit` | Kirim satu Cell; 422 bila ada point belum lengkap |
 | GET | `/workload/defects` | Master defect (area, nama, deskripsi) |
 | PATCH | `/workload/items/:id` | `{ result?, remarks? }` |
@@ -57,6 +58,20 @@ Bentuk `data` ada di `packages/shared/src/types/workload.ts`, bentuk request di
 Setiap perubahan checklist mengembalikan checklist terbaru. Setiap Cell dikirim sendiri;
 Cell yang sudah dikirim tidak bisa diubah atau dihapus (409). Checklist berstatus
 `SUBMITTED` setelah semua Cell-nya dikirim, dan kembali `DRAFT` bila Cell baru ditambahkan.
+
+## Master User (Admin)
+
+Endpoint berikut hanya dapat diakses role `ADMIN`. Password tidak pernah dikembalikan
+oleh API. Akun dinonaktifkan lewat `isActive` agar riwayat checklist tetap tersimpan.
+
+| Method | Path | Keterangan |
+| --- | --- | --- |
+| GET | `/admin/users` | Daftar user; filter `q`, `page`, `limit` |
+| POST | `/admin/users` | `{ nik, name, role, isActive, password }`; password minimal 8 karakter |
+| PATCH | `/admin/users/:id` | Ubah NIK, nama, role, status; `password` opsional untuk reset |
+
+Perubahan password, role, atau status aktif mengakhiri sesi user tersebut. Admin tidak
+dapat menonaktifkan atau mengubah perannya sendiri, maupun menonaktifkan Admin aktif terakhir.
 
 ## Aturan kelengkapan point
 

@@ -32,7 +32,7 @@ export function configureApp(app: INestApplication): void {
 
   if (swaggerEnabled) {
     const document = new DocumentBuilder()
-      .setTitle('RQC Workload API')
+      .setTitle('RQC Checklist API')
       .setVersion('1')
       .build();
     SwaggerModule.setup('api/docs', app, () => SwaggerModule.createDocument(app, document));

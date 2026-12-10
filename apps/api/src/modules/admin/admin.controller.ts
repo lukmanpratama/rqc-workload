@@ -35,12 +35,17 @@ import {
   poMasterSchema,
   type PointInput,
   pointSchema,
+  type UserCreateInput,
+  userCreateSchema,
+  type UserUpdateInput,
+  userUpdateSchema,
 } from '@rqc/validation';
+import type { AuthUser } from '@rqc/shared';
 import type { Response } from 'express';
 
 import { ResponseMessage } from '../../common/decorators/response-message.decorator.js';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe.js';
-import { Roles } from '../auth/auth.decorators.js';
+import { CurrentUser, Roles } from '../auth/auth.decorators.js';
 import { AdminChecklistsService } from './admin-checklists.service.js';
 import { AdminMastersService } from './admin-masters.service.js';
 
@@ -68,6 +73,28 @@ export class AdminController {
     private readonly masters: AdminMastersService,
     private readonly checklists: AdminChecklistsService,
   ) {}
+
+  // ---------- Master User ----------
+
+  @Get('users')
+  userList(@Query(new ZodValidationPipe(adminListQuerySchema)) query: AdminListQuery) {
+    return this.masters.userList(query);
+  }
+
+  @Post('users')
+  @ResponseMessage('User ditambahkan')
+  userCreate(@Body(new ZodValidationPipe(userCreateSchema)) body: UserCreateInput) {
+    return this.masters.userCreate(body);
+  }
+
+  @Patch('users/:id')
+  userUpdate(
+    @CurrentUser() actor: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(userUpdateSchema)) body: UserUpdateInput,
+  ) {
+    return this.masters.userUpdate(id, actor.id, body);
+  }
 
   // ---------- Master PO ----------
 

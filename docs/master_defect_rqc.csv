@@ -1,0 +1,131 @@
+﻿Area,Defect Name,Deskripsi
+Cutting,Uneven Cutting,Hasil potongan material tidak rata atau tidak mengikuti garis pola.
+Cutting,Wrong Shape Cutting,Bentuk hasil potongan tidak sesuai dengan pola atau spesifikasi komponen.
+Cutting,Oversize Cutting,Ukuran hasil potongan lebih besar dari ukuran standar.
+Cutting,Undersize Cutting,Ukuran hasil potongan lebih kecil dari ukuran standar.
+Cutting,Incomplete Cutting,Material tidak terpotong sempurna sehingga masih terdapat bagian yang tersambung.
+Cutting,Double Cutting,Terjadi potongan ganda yang tidak sesuai pada satu komponen.
+Cutting,Rough Cutting Edge,Pinggiran hasil potongan kasar dan tidak rapi.
+Cutting,Jagged Cutting Edge,Pinggiran hasil potongan bergerigi atau tidak rata.
+Cutting,Notch Missing,Tanda notch pada komponen tidak terbentuk atau tidak terlihat.
+Cutting,Wrong Notch Position,Posisi notch tidak sesuai dengan pola atau standar.
+Cutting,Notch Damage,"Notch rusak, terlalu dalam, atau bentuknya tidak sesuai."
+Cutting,Component Mismatch,Komponen hasil potongan tidak sesuai pasangan atau pasangannya berbeda.
+Cutting,Wrong Component,Komponen yang dipotong tidak sesuai dengan kebutuhan produksi.
+Cutting,Wrong Material,Material yang digunakan tidak sesuai spesifikasi atau instruksi produksi.
+Cutting,Material Color Variation,Terdapat perbedaan warna material dari standar yang ditentukan.
+Cutting,Material Shade Variation,Terdapat perbedaan tingkat atau gradasi warna pada material.
+Cutting,Material Scratch,Permukaan material memiliki goresan.
+Cutting,Material Hole,Material memiliki lubang yang tidak diperbolehkan.
+Cutting,Material Wrinkle,Material mengalami kerutan yang memengaruhi tampilan atau penggunaannya.
+Cutting,Material Crease,Material memiliki bekas lipatan atau garis tekan yang tidak sesuai.
+Cutting,Material Stain,Material memiliki noda atau kotoran pada permukaannya.
+Cutting,Material Surface Damage,Permukaan material mengalami kerusakan.
+Cutting,Material Defect,Ditemukan cacat pada material yang tidak tercakup dalam kategori defect material lainnya.
+Cutting,Cutting Position Misalignment,Posisi potongan bergeser dari marking atau posisi yang ditentukan.
+Cutting,Cutting Direction Error,Arah pemotongan tidak sesuai dengan instruksi atau standar.
+Cutting,Grain Direction Error,Arah serat material tidak sesuai dengan ketentuan pola.
+Cutting,Pair Shade Mismatch,Warna atau shade komponen kiri dan kanan tidak sesuai sebagai pasangan.
+Cutting,Cutting Board Damage,Cutting board rusak atau kondisinya tidak memenuhi standar proses.
+Cutting,Cutting Die Damage,Cutting die rusak atau mengalami perubahan bentuk yang memengaruhi hasil potongan.
+Cutting,Cutting Marking Error,"Marking pada material tidak sesuai posisi, bentuk, atau standar."
+Sewing,Broken Stitch,Benang jahitan putus pada area jahitan.
+Sewing,Skip Stitch,Terdapat bagian jahitan yang terlewat atau tidak terbentuk.
+Sewing,Inconsistent Stitching,"Pola, jarak, atau bentuk jahitan tidak konsisten."
+Sewing,Uneven Stitch,Jalur atau hasil jahitan terlihat tidak rata.
+Sewing,Loose Stitch,Jahitan terlalu longgar sehingga sambungan tidak kuat atau tidak sesuai standar.
+Sewing,Tight Stitch,Jahitan terlalu kencang sehingga material tertarik atau mengerut.
+Sewing,Stitch Density Variation,Kepadatan atau jumlah tusukan jahitan tidak konsisten.
+Sewing,Wrong Stitch Type,Jenis atau pola jahitan tidak sesuai spesifikasi.
+Sewing,Wrong Stitch Length,Panjang langkah jahitan tidak sesuai standar.
+Sewing,Needle Damage,Material mengalami kerusakan akibat jarum jahit.
+Sewing,Needle Hole,Terdapat lubang bekas jarum yang tidak sesuai standar.
+Sewing,Needle Mark,Terdapat bekas atau tanda jarum pada material.
+Sewing,Needle Cut,Material tersayat atau terpotong akibat jarum.
+Sewing,Thread Tension Problem,Ketegangan benang atas atau bawah tidak sesuai standar.
+Sewing,Thread Loose End,Ujung benang tersisa terlalu panjang atau tidak rapi.
+Sewing,Thread Untrimmed,Sisa benang tidak dipotong sesuai standar.
+Sewing,Wrong Thread Color,Warna benang tidak sesuai spesifikasi produk.
+Sewing,Wrong Thread Type,Jenis atau spesifikasi benang tidak sesuai kebutuhan proses.
+Sewing,Thread Contamination,Benang kotor atau terkontaminasi benda atau warna lain.
+Sewing,Seam Puckering,Material mengerut di sepanjang jalur jahitan.
+Sewing,Seam Opening,Sambungan jahitan terbuka atau terlepas.
+Sewing,Seam Slippage,Material bergeser pada sambungan sehingga jahitan tidak menahan sesuai standar.
+Sewing,Seam Misalignment,Posisi sambungan atau pertemuan jahitan tidak sejajar.
+Sewing,Overlapping Stitch,Jahitan bertumpuk secara tidak semestinya.
+Sewing,Stitch Line Deviation,Jalur jahitan menyimpang dari garis atau posisi yang ditentukan.
+Sewing,Component Misalignment,Posisi komponen tidak sejajar saat proses penjahitan.
+Sewing,Uneven Seam Allowance,Lebar kampuh jahitan tidak konsisten.
+Sewing,Wrinkle Sewing,Terdapat kerutan pada material akibat proses penjahitan.
+Sewing,Upper Shape Deformation,Bentuk upper berubah atau tidak sesuai bentuk standar akibat proses jahit.
+Sewing,Wrong Component Assembly,Komponen yang disatukan pada proses jahit tidak sesuai.
+Sewing,Wrong Label Position,Label dipasang pada posisi yang salah.
+Sewing,Label Misalignment,Posisi label tidak sejajar dengan standar.
+Sewing,Logo Misalignment,Posisi logo tidak sesuai atau tidak sejajar dengan standar.
+Sewing,Print Misalignment,Posisi hasil printing tidak sesuai dengan area yang ditentukan.
+Sewing,Poor Printing,Kualitas hasil printing tidak memenuhi standar visual.
+Sewing,Print Incomplete,Hasil printing tidak terbentuk secara lengkap.
+Sewing,Print Smearing,"Hasil printing melebar, bergeser, atau tercoreng."
+Sewing,Stitching Damage,Hasil jahitan mengalami kerusakan selain kategori jahitan spesifik lainnya.
+Sewing,Strobel Stitch Defect,Hasil jahitan strobel tidak sesuai standar.
+Sewing,Strobel Thread Broken,Benang pada jahitan strobel putus.
+Sewing,Strobel Seam Opening,Sambungan jahitan strobel terbuka atau terlepas.
+Sewing,Bunny Ear Misalignment,Posisi Bunny Ear tidak sejajar atau tidak sesuai standar.
+Sewing,3 Stripes Misalignment,Posisi 3 Stripes tidak sejajar atau tidak sesuai standar.
+Sewing,Uneven 3 Stripes Line Up,Susunan atau garis 3 Stripes tidak rata dan tidak konsisten.
+Sewing,Wrong Needle Type,Jenis atau tipe jarum yang digunakan tidak sesuai standar proses.
+Assembly,Overcementing,Aplikasi lem berlebihan dari area atau jumlah yang ditentukan.
+Assembly,Undercementing,Aplikasi lem kurang dari area atau jumlah yang ditentukan.
+Assembly,Uneven Cementing,Aplikasi lem tidak merata pada area bonding.
+Assembly,Unclear Cementing,Hasil aplikasi lem tidak jelas atau tidak konsisten pada area yang ditentukan.
+Assembly,Cement Contamination,Lem mengenai area produk yang tidak seharusnya terkena lem.
+Assembly,Cement Stain,Terdapat noda lem yang terlihat pada permukaan produk.
+Assembly,Cement Overflow,Lem keluar atau meluber dari batas area bonding.
+Assembly,Cement Missing,Area yang seharusnya diberi lem tidak mendapatkan aplikasi lem.
+Assembly,Poor Bonding,Daya rekat sambungan tidak memenuhi standar.
+Assembly,Sole Bonding Gap,Terdapat celah pada sambungan antara sole dan upper.
+Assembly,Sole Separation,Sambungan sole dan upper terlepas atau terbuka.
+Assembly,Outsole Misalignment,Posisi outsole tidak sejajar dengan upper atau standar pemasangan.
+Assembly,Outsole Deformation,Bentuk outsole berubah atau tidak sesuai bentuk standar.
+Assembly,Outsole Contamination,Outsole terkontaminasi kotoran atau material asing.
+Assembly,Cold Spray Defect,Hasil proses cold spray tidak memenuhi standar.
+Assembly,Uneven Spray,Aplikasi spray tidak merata pada area yang ditentukan.
+Assembly,Missing Spray,Terdapat area yang seharusnya terkena spray tetapi tidak terlapisi.
+Assembly,Excessive Spray,Aplikasi spray berlebihan dari standar yang ditentukan.
+Assembly,Lasting Wrinkle,Terdapat kerutan pada upper setelah proses lasting.
+Assembly,Heel Misalignment,Posisi heel tidak sejajar atau tidak sesuai standar.
+Assembly,Toe Lasting Defect,Hasil proses toe lasting tidak sesuai bentuk atau standar.
+Assembly,Heel Lasting Defect,Hasil proses heel lasting tidak sesuai bentuk atau standar.
+Assembly,Uneven Lasting,Hasil lasting tidak rata atau tidak simetris.
+Assembly,Upper Deformation,Bentuk upper berubah dan tidak sesuai bentuk standar.
+Assembly,Upper Wrinkle,Terdapat kerutan pada permukaan upper.
+Assembly,Toe Shape Deformation,Bentuk bagian toe tidak sesuai dengan bentuk standar.
+Assembly,Heel Shape Deformation,Bentuk bagian heel tidak sesuai dengan bentuk standar.
+Assembly,Gauge Marking Error,Posisi atau hasil gauge marking tidak sesuai standar.
+Assembly,Gauge Marking Visible,Bekas gauge marking masih terlihat pada produk akhir atau area yang tidak diperbolehkan.
+Assembly,Insert Last Mark,Terdapat bekas marking atau tekanan akibat proses insert last.
+Assembly,Last Code Mismatch,Kode last yang digunakan tidak sesuai dengan model atau spesifikasi produksi.
+Assembly,Lasting Position Error,Posisi upper atau komponen pada last tidak sesuai standar.
+Assembly,Heel Patch Misalignment,Posisi heel patch tidak sejajar atau tidak sesuai standar.
+Assembly,Heel Patch Wrinkle,Heel patch mengalami kerutan setelah pemasangan.
+Assembly,Wave Print Misalignment,Posisi wave print tidak sejajar atau tidak sesuai standar.
+Assembly,Pad Marking,Terdapat bekas marking atau tekanan dari pad pada permukaan produk.
+Assembly,Press Pad Marking,Terdapat bekas tekanan atau marking dari press pad.
+Assembly,Stopper Marking,Terdapat bekas marking atau tekanan dari stopper.
+Assembly,Blooming,Muncul bercak atau residu pada permukaan material atau produk.
+Assembly,Surface Scratch,Permukaan produk mengalami goresan.
+Assembly,Surface Stain,Permukaan produk memiliki noda atau kotoran.
+Assembly,Surface Damage,Permukaan produk mengalami kerusakan.
+Assembly,Component Misalignment,Posisi komponen tidak sejajar atau tidak sesuai standar pemasangan.
+Assembly,Sockliner Misalignment,Posisi sockliner tidak sesuai atau tidak sejajar.
+Assembly,Sockliner Wrinkle,Sockliner mengalami kerutan setelah pemasangan.
+Assembly,Chiller Temperature Deviation,Temperatur chiller berada di luar rentang standar proses.
+Assembly,Chemical Application Defect,"Aplikasi chemical tidak sesuai jenis, jumlah, atau area yang ditentukan."
+Assembly,Universal Press Defect,Hasil proses universal press tidak memenuhi standar.
+Assembly,Attaching Misalignment,Posisi komponen pada proses attaching tidak sesuai atau tidak sejajar.
+Assembly,Uneven Pressing,Hasil tekanan atau pressing tidak merata.
+Assembly,Excessive Pressure Mark,Terdapat bekas tekanan berlebihan pada permukaan produk.
+Assembly,Poor Finishing,Hasil akhir produk tidak memenuhi standar finishing.
+Assembly,Color Transfer,Terjadi perpindahan warna dari satu material atau komponen ke bagian lain.
+Assembly,Pair Mismatch,Sepasang sepatu memiliki perbedaan yang tidak sesuai antara kiri dan kanan.
+Assembly,Product Contamination,Produk terkontaminasi kotoran atau benda asing.

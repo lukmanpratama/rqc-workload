@@ -12,6 +12,7 @@ import {
   type DefectOptionDto,
   MAX_FINDINGS_PER_ITEM,
   MAX_PHOTOS_PER_FINDING,
+  type ModelOptionDto,
   type PoOptionDto,
   poCellCode,
   type TodayDto,
@@ -352,12 +353,22 @@ export class WorkloadService {
     return empty ? null : this.getOne(userId, checklistId);
   }
 
-  /** PO dipilih dari master; Article, Model, dan Destination disalin dari baris yang sama. */
+  /** Model dipilih dari master global; dukung juga PO ID dari client versi sebelumnya. */
   updateCell(userId: string, cellCheckId: string, input: UpdateCellInput): Promise<ChecklistDto> {
     return this.mutate(userId, this.ofCell(cellCheckId), async (tx) => {
       let values = { poNumber: '', article: '', model: '', destination: '' };
 
-      if (input.poMasterId !== null) {
+      if ('model' in input) {
+        if (input.model !== null) {
+          const [model] = await tx
+            .select({ model: poMasters.model })
+            .from(poMasters)
+            .where(eq(poMasters.model, input.model))
+            .limit(1);
+          if (!model) throw new UnprocessableEntityException('Model tidak ditemukan di master');
+          values = { poNumber: '', article: '', model: model.model, destination: '' };
+        }
+      } else if (input.poMasterId !== null) {
         const [po] = await tx
           .select({
             poNumber: poMasters.poNumber,
@@ -375,7 +386,36 @@ export class WorkloadService {
     });
   }
 
-  /** Pilihan PO untuk satu Cell: PO milik Cell itu didahulukan. */
+  /** Daftar Model unik dari seluruh master, tidak dibatasi Factory atau Cell. */
+  async modelOptions(
+    userId: string,
+    cellCheckId: string,
+    query: string,
+  ): Promise<ModelOptionDto[]> {
+    const [cell] = await this.db
+      .select({ id: dailyCellChecks.id })
+      .from(dailyCellChecks)
+      .innerJoin(dailyChecklists, eq(dailyChecklists.id, dailyCellChecks.dailyChecklistId))
+      .where(and(eq(dailyCellChecks.id, cellCheckId), eq(dailyChecklists.userId, userId)));
+    found(cell);
+
+    if (!query) {
+      return this.db
+        .selectDistinct({ model: poMasters.model })
+        .from(poMasters)
+        .orderBy(asc(poMasters.model))
+        .limit(50);
+    }
+    const prefix = query.replace(/[%_\\]/g, '');
+    return this.db
+      .selectDistinct({ model: poMasters.model })
+      .from(poMasters)
+      .where(like(poMasters.model, `${prefix}%`))
+      .orderBy(asc(poMasters.model))
+      .limit(20);
+  }
+
+  /** Endpoint lama: pilihan PO tetap dibatasi dan diurutkan menurut Factory/Cell. */
   async poOptions(userId: string, cellCheckId: string, query: string): Promise<PoOptionDto[]> {
     const [cell] = await this.db
       .select({ factoryName: factories.name, cellNumber: cells.number })
@@ -401,17 +441,17 @@ export class WorkloadService {
         .select(columns)
         .from(poMasters)
         .where(eq(poMasters.cellCode, code))
-        .orderBy(asc(poMasters.poNumber), asc(poMasters.article))
+        .orderBy(asc(poMasters.model), asc(poMasters.poNumber), asc(poMasters.article))
         .limit(50);
     }
 
-    // Karakter wildcard LIKE dari isian dibuang; nomor PO hanya angka dan huruf.
+    // Karakter wildcard LIKE dari isian dibuang agar pencarian model tetap aman.
     const prefix = query.replace(/[%_\\]/g, '');
     return this.db
       .select(columns)
       .from(poMasters)
-      .where(like(poMasters.poNumber, `${prefix}%`))
-      .orderBy(desc(sql`${poMasters.cellCode} = ${code}`), asc(poMasters.poNumber))
+      .where(like(poMasters.model, `${prefix}%`))
+      .orderBy(desc(sql`${poMasters.cellCode} = ${code}`), asc(poMasters.model))
       .limit(20);
   }
 

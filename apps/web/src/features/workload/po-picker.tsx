@@ -1,4 +1,4 @@
-import { type CellCheckDto, formatCell } from '@rqc/shared';
+import type { CellCheckDto } from '@rqc/shared';
 import { useDeferredValue, useId, useState } from 'react';
 
 import { inputClass, labelClass } from '@/components/forms/field-styles';
@@ -6,17 +6,10 @@ import { CloseIcon } from '@/components/ui/icons';
 import { errorMessage } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 
-import { useChecklistMutation, usePoOptions, workloadApi } from './workload-api';
-
-const DETAILS = [
-  ['article', 'Article'],
-  ['model', 'Model'],
-  ['destination', 'Destination'],
-] as const;
+import { useChecklistMutation, useModelOptions, workloadApi } from './workload-api';
 
 /**
- * Dropdown PO dengan pencarian. Saat dibuka tanpa ketikan, daftar berisi PO untuk Cell ini.
- * Article, Model, dan Destination terisi dari master dan baru tampil setelah PO dipilih.
+ * Dropdown Model dengan pencarian. Pilihan mencakup semua Model tanpa filter Factory atau Cell.
  */
 export function PoPicker({ cell, readOnly }: { cell: CellCheckDto; readOnly: boolean }) {
   const inputId = useId();
@@ -24,29 +17,29 @@ export function PoPicker({ cell, readOnly }: { cell: CellCheckDto; readOnly: boo
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const deferredQuery = useDeferredValue(query.trim());
-  const options = usePoOptions(cell.id, deferredQuery, open);
-  const select = useChecklistMutation((poMasterId: number | null) =>
-    workloadApi.updateCell(cell.id, { poMasterId }),
+  const options = useModelOptions(cell.id, deferredQuery, open);
+  const select = useChecklistMutation((model: string | null) =>
+    workloadApi.updateCell(cell.id, { model }),
   );
 
   const close = () => {
     setOpen(false);
     setQuery('');
   };
-  const choose = (poMasterId: number | null) => {
+  const choose = (model: string | null) => {
     close();
-    select.mutate(poMasterId);
+    select.mutate(model);
   };
 
   return (
     <div className="space-y-3">
       <div className="relative">
         <label htmlFor={inputId} className={labelClass}>
-          PO
+          Model
         </label>
         {readOnly ? (
           <p id={inputId} className="min-h-11 content-center">
-            {cell.poNumber || '–'}
+            {cell.model || '–'}
           </p>
         ) : (
           <>
@@ -58,11 +51,10 @@ export function PoPicker({ cell, readOnly }: { cell: CellCheckDto; readOnly: boo
                 aria-controls={listId}
                 aria-autocomplete="list"
                 className={cn(inputClass, 'pr-11')}
-                inputMode="numeric"
                 autoComplete="off"
-                placeholder="Cari atau pilih PO"
+                placeholder="Cari atau pilih Model"
                 disabled={select.isPending}
-                value={open ? query : cell.poNumber}
+                value={open ? query : cell.model}
                 onFocus={() => setOpen(true)}
                 onBlur={close}
                 onChange={(event) => setQuery(event.target.value)}
@@ -70,10 +62,10 @@ export function PoPicker({ cell, readOnly }: { cell: CellCheckDto; readOnly: boo
                   if (event.key === 'Escape') event.currentTarget.blur();
                 }}
               />
-              {cell.poNumber && !open && (
+              {cell.model && !open && (
                 <button
                   type="button"
-                  aria-label="Hapus PO"
+                  aria-label="Hapus Model"
                   disabled={select.isPending}
                   onClick={() => choose(null)}
                   className="text-muted absolute inset-y-0 right-0 flex w-11 items-center justify-center"
@@ -91,8 +83,8 @@ export function PoPicker({ cell, readOnly }: { cell: CellCheckDto; readOnly: boo
               >
                 <li className="text-muted bg-canvas px-3 py-2 text-xs">
                   {deferredQuery
-                    ? 'PO yang cocok. PO untuk Cell ini ditampilkan lebih dulu.'
-                    : `PO untuk ${cell.factoryName} · ${formatCell(cell.cellNumber)}. Ketik untuk mencari PO lain.`}
+                    ? 'Model yang cocok.'
+                    : 'Pilih Model, atau ketik untuk mencari.'}
                 </li>
                 {options.isPending && <li className="text-muted p-3 text-sm">Memuat…</li>}
                 {options.error && (
@@ -101,27 +93,21 @@ export function PoPicker({ cell, readOnly }: { cell: CellCheckDto; readOnly: boo
                   </li>
                 )}
                 {options.data?.length === 0 && (
-                  <li className="text-muted p-3 text-sm">PO tidak ditemukan.</li>
+                  <li className="text-muted p-3 text-sm">Model tidak ditemukan.</li>
                 )}
-                {options.data?.map((po) => (
+                {options.data?.map((option) => (
                   <li
-                    key={po.id}
+                    key={option.model}
                     role="option"
-                    aria-selected={po.poNumber === cell.poNumber && po.article === cell.article}
+                    aria-selected={option.model === cell.model}
                     // mousedown, agar pilihan tercatat sebelum input kehilangan fokus.
                     onMouseDown={(event) => {
                       event.preventDefault();
-                      choose(po.id);
+                      choose(option.model);
                     }}
                     className="hover:bg-canvas cursor-pointer p-3"
                   >
-                    <span className="block font-semibold">
-                      {po.poNumber} · {po.article}
-                    </span>
-                    <span className="text-muted block text-xs">
-                      {po.model} · {po.destination}
-                      {po.cellCode && ` · ${po.cellCode}`}
-                    </span>
+                    <span className="block font-semibold">{option.model}</span>
                   </li>
                 ))}
               </ul>
@@ -129,17 +115,6 @@ export function PoPicker({ cell, readOnly }: { cell: CellCheckDto; readOnly: boo
           </>
         )}
       </div>
-
-      {cell.poNumber && (
-        <dl className="grid grid-cols-2 gap-3 text-sm">
-          {DETAILS.map(([key, label]) => (
-            <div key={key} className={key === 'destination' ? 'col-span-2' : undefined}>
-              <dt className="text-muted text-xs font-medium">{label}</dt>
-              <dd>{cell[key] || '–'}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
 
       {select.error && (
         <p role="alert" className="text-fail text-sm">
