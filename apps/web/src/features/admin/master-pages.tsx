@@ -86,7 +86,7 @@ export function PointMasterPage() {
       path="points"
       exportPath="points-export"
       paged={false}
-      note="Perubahan hanya berlaku untuk checklist baru. Point yang sudah dipakai checklist tidak dihapus, hanya dinonaktifkan. Menjalankan pnpm db:seed mengembalikan daftar ke template Excel."
+      note="Perubahan langsung berlaku di checklist yang belum dikirim. Point yang sudah terisi atau ada di riwayat tidak dihapus, hanya dinonaktifkan. Menjalankan pnpm db:seed mengembalikan daftar ke template Excel."
       blank={{
         area: '',
         process: '',

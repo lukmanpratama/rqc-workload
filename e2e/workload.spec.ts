@@ -22,24 +22,19 @@ test.describe('Checklist RQC', () => {
     await loginApi(page.request, RQC);
   });
 
-  test('Cell baru berisi 38 point tanpa sub-point', async ({ page }) => {
+  test('Cell baru berisi seluruh point aktif tanpa sub-point', async ({ page }) => {
     const { items } = await freshCell(page.request);
-    expect(items).toHaveLength(38);
+    expect(items.length).toBeGreaterThanOrEqual(38);
     expect(items.filter((item) => item.details.length > 0)).toEqual([]);
     expect(items.filter((item) => item.type === 'VALIDATION')).toHaveLength(3);
     expect(items.every((item) => item.result === null)).toBe(true);
-  });
-
-  test('Morning Briefing hanya catatan tanpa OK / NOT OK', async ({ page }) => {
-    await freshCell(page.request);
-    await page.goto('/workload');
-    await expect(page.getByText(/Morning Briefing/).first()).toBeVisible();
   });
 
   test('Remarks hanya muncul saat NOT OK dan wajib diisi', async ({ page }) => {
     await freshCell(page.request);
     await page.goto('/workload');
 
+    await page.getByRole('button', { name: /08:00 – 09:00/ }).click();
     const item = page.getByRole('listitem').filter({ hasText: 'Mold BPM' }).first();
     const remarks = item.getByLabel(/Remarks/);
 

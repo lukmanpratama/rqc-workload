@@ -1,10 +1,4 @@
-import {
-  type CellCheckDto,
-  type ChecklistDto,
-  type FactoryOption,
-  formatCell,
-  MORNING_BRIEFING,
-} from '@rqc/shared';
+import { type CellCheckDto, type ChecklistDto, type FactoryOption, formatCell } from '@rqc/shared';
 import { useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
@@ -23,7 +17,10 @@ function ProductionInfo({ cell, readOnly }: { cell: CellCheckDto; readOnly: bool
   const summary = [cell.poNumber, cell.article, cell.model].filter(Boolean).join(' · ');
 
   return (
-    <details className="border-line bg-surface rounded-xl border" open={!readOnly && !cell.poNumber}>
+    <details
+      className="border-line bg-surface rounded-xl border"
+      open={!readOnly && !cell.poNumber}
+    >
       <summary className="min-h-11 cursor-pointer p-3">
         <span className="font-semibold">Informasi produksi</span>
         <span className="text-muted block text-sm">{summary || 'PO belum dipilih'}</span>
@@ -50,9 +47,7 @@ function RemoveCell({ cell }: { cell: CellCheckDto }) {
   // Satu baris penuh di bawah daftar Cell.
   return (
     <div className="bg-fail-soft basis-full rounded-xl p-3">
-      <p className="text-sm">
-        Semua isian dan foto {formatCell(cell.cellNumber)} akan dihapus.
-      </p>
+      <p className="text-sm">Semua isian dan foto {formatCell(cell.cellNumber)} akan dihapus.</p>
       {remove.error && (
         <p role="alert" className="text-fail mt-1 text-sm">
           {errorMessage(remove.error)}
@@ -87,21 +82,13 @@ function CellSection({ cell }: { cell: CellCheckDto }) {
   return (
     <div className="space-y-3">
       <ProductionInfo cell={cell} readOnly={readOnly} />
-      <p className="bg-surface border-line text-muted rounded-xl border p-3 text-sm">
-        <span className="text-ink font-semibold">
-          {MORNING_BRIEFING.startTime} – {MORNING_BRIEFING.endTime}
-        </span>{' '}
-        {MORNING_BRIEFING.text}
-      </p>
       {cell.blocks.map((block) => (
         <TimeBlock
           key={block.startTime}
           block={block}
           readOnly={readOnly}
           open={openBlock === block.startTime}
-          onToggle={() =>
-            setOpenBlock(openBlock === block.startTime ? null : block.startTime)
-          }
+          onToggle={() => setOpenBlock(openBlock === block.startTime ? null : block.startTime)}
         />
       ))}
       <SubmitCellPanel cell={cell} />
@@ -139,9 +126,7 @@ function SubmitCellPanel({ cell }: { cell: CellCheckDto }) {
 
       {confirming && remaining === 0 ? (
         <div className="mt-3">
-          <p className="text-sm font-semibold">
-            Setelah dikirim, {name} tidak bisa diubah lagi.
-          </p>
+          <p className="text-sm font-semibold">Setelah dikirim, {name} tidak bisa diubah lagi.</p>
           <div className="mt-2 grid grid-cols-2 gap-2">
             <Button variant="outline" onClick={() => setConfirming(false)}>
               Batal
@@ -152,7 +137,11 @@ function SubmitCellPanel({ cell }: { cell: CellCheckDto }) {
           </div>
         </div>
       ) : (
-        <Button className="mt-3 w-full" disabled={remaining > 0} onClick={() => setConfirming(true)}>
+        <Button
+          className="mt-3 w-full"
+          disabled={remaining > 0}
+          onClick={() => setConfirming(true)}
+        >
           Kirim {name}
         </Button>
       )}
@@ -173,8 +162,7 @@ export function ChecklistView({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const addCells = useChecklistMutation(workloadApi.addCells);
-  const selected =
-    checklist.cells.find((cell) => cell.id === selectedId) ?? checklist.cells.at(0);
+  const selected = checklist.cells.find((cell) => cell.id === selectedId) ?? checklist.cells.at(0);
 
   return (
     <div>

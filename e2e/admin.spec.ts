@@ -1,6 +1,6 @@
 import { type Page } from '@playwright/test';
 
-import { ADMIN, API, call, CSRF, expect, loginApi, loginUi, test } from './helpers';
+import { ADMIN, API, call, CSRF, expect, freshCell, loginApi, loginUi, RQC, test } from './helpers';
 
 test.describe('Admin Dashboard', () => {
   test.skip(!ADMIN.password, 'E2E_ADMIN_PASSWORD belum diisi');
@@ -22,16 +22,62 @@ test.describe('Admin Dashboard', () => {
     }
   });
 
-  test('Master Point SOP berisi 38 point aktif sesuai Excel', async ({ page }) => {
+  test('Master Point SOP berisi 38 point template Excel yang aktif', async ({ page }) => {
     await loginApi(page.request, ADMIN);
-    const points = await call<{ isActive: boolean; type: string }[]>(
+    const points = await call<{ isActive: boolean; type: string; code: string }[]>(
       page.request,
       'GET',
       '/admin/points',
     );
-    const active = points.body.data.filter((point) => point.isActive);
+    const active = points.body.data.filter(
+      (point) => point.isActive && !point.code.startsWith('ADM-'),
+    );
     expect(active).toHaveLength(38);
     expect(active.filter((point) => point.type === 'VALIDATION')).toHaveLength(3);
+  });
+
+  test('tambah, ubah, hapus point langsung berlaku di checklist yang belum dikirim', async ({
+    page,
+    playwright,
+  }) => {
+    const rqc = await playwright.request.newContext();
+    await loginApi(rqc, RQC);
+    await freshCell(rqc);
+    await loginApi(page.request, ADMIN);
+
+    const draftTitles = async () => {
+      const today = await call<{
+        checklist: { cells: { blocks: { items: { title: string }[] }[] }[] };
+      }>(rqc, 'GET', '/workload/today');
+      return today.body.data.checklist.cells[0]!.blocks.flatMap((b) => b.items.map((i) => i.title));
+    };
+    const input = {
+      area: 'Area Assembling',
+      process: 'ZZ-E2E',
+      title: 'ZZ-E2E point baru',
+      type: 'STANDARD',
+      startTime: '07:00',
+      endTime: '08:00',
+      number: 9,
+      isActive: true,
+    };
+
+    const added = await call<{ id: string }>(page.request, 'POST', '/admin/points', input);
+    const id = added.body.data.id;
+    try {
+      expect(await draftTitles()).toContain('ZZ-E2E point baru');
+
+      await call(page.request, 'PATCH', `/admin/points/${id}`, {
+        ...input,
+        title: 'ZZ-E2E point diubah',
+      });
+      expect(await draftTitles()).toContain('ZZ-E2E point diubah');
+    } finally {
+      const removed = await call(page.request, 'DELETE', `/admin/points/${id}`);
+      expect(removed.status).toBe(200);
+    }
+    expect(await draftTitles()).not.toContain('ZZ-E2E point diubah');
+    await rqc.dispose();
   });
 
   test.describe('Master Defect', () => {

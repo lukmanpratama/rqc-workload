@@ -1,5 +1,5 @@
 // Mengisi Factory dan master aktivitas. Aman dijalankan berulang.
-import { and, eq, notInArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, notInArray, notLike, sql } from 'drizzle-orm';
 
 import {
   CHECKLIST_TEMPLATE,
@@ -69,10 +69,20 @@ try {
     `);
 
     // Jadwal yang tidak lagi ada di template dinonaktifkan, tidak dihapus.
+    // Point tambahan Admin (kode ADM-) bukan bagian template dan dibiarkan.
+    const templateOnly = tx
+      .select({ id: activities.id })
+      .from(activities)
+      .where(notLike(activities.code, 'ADM-%'));
     await tx
       .update(activitySchedules)
       .set({ isActive: false })
-      .where(notInArray(activitySchedules.id, scheduleIds));
+      .where(
+        and(
+          notInArray(activitySchedules.id, scheduleIds),
+          inArray(activitySchedules.activityId, templateOnly),
+        ),
+      );
 
     console.log(`Seed selesai: ${FACTORY_NAMES.length} factory, ${scheduleIds.length} jadwal.`);
   });

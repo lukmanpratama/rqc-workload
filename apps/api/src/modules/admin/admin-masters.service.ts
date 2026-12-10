@@ -5,6 +5,8 @@ import {
   ConflictException,
   Inject,
   Injectable,
+  Logger,
+  type OnApplicationBootstrap,
   NotFoundException,
 } from '@nestjs/common';
 import type { DefectMasterDto, ImportResultDto, PoMasterDto, PointMasterDto } from '@rqc/shared';
@@ -15,8 +17,10 @@ import type {
   PoMasterInput,
   PointInput,
 } from '@rqc/validation';
+import { ConfigService } from '@nestjs/config';
 import { and, asc, count, eq, ilike, or, sql } from 'drizzle-orm';
 
+import type { Env } from '../../config/env.validation.js';
 import { PaginatedResult } from '../../common/paginated-result.js';
 import { DRIZZLE, type Database } from '../../database/database.provider.js';
 import {
@@ -28,6 +32,7 @@ import {
 } from '../../database/schema/index.js';
 import { decodeCsv, readCsv } from '../../database/seed/csv-reader.js';
 import { toCsv } from './csv.js';
+import { syncDraftCells } from './sync-drafts.js';
 
 const BATCH = 1_000;
 
@@ -60,8 +65,27 @@ function parseCsv(file: Buffer | undefined, columns: string[]): Record<string, s
 }
 
 @Injectable()
-export class AdminMastersService {
-  constructor(@Inject(DRIZZLE) private readonly db: Database) {}
+export class AdminMastersService implements OnApplicationBootstrap {
+  constructor(
+    @Inject(DRIZZLE) private readonly db: Database,
+    private readonly config: ConfigService<Env, true>,
+  ) {}
+
+  async onApplicationBootstrap(): Promise<void> {
+    // Database yang belum siap tidak boleh menggagalkan start API.
+    try {
+      await this.syncDrafts();
+    } catch (error) {
+      new Logger(AdminMastersService.name).warn(`Sinkronisasi checklist draft dilewati: ${error}`);
+    }
+  }
+
+  private syncDrafts(): Promise<void> {
+    const today = new Intl.DateTimeFormat('en-CA', {
+      timeZone: this.config.get('APP_TIMEZONE', { infer: true }),
+    }).format(new Date());
+    return syncDraftCells(this.db, today);
+  }
 
   // ---------- PO ----------
 
@@ -295,6 +319,7 @@ export class AdminMastersService {
         .returning({ id: activitySchedules.id });
       return schedule!.id;
     });
+    await this.syncDrafts();
     return this.pointOne(id);
   }
 
@@ -330,22 +355,25 @@ export class AdminMastersService {
         }),
       'Point tersebut sudah ada pada jam itu',
     );
+    await this.syncDrafts();
     return this.pointOne(id);
   }
 
   /** Point yang sudah dipakai checklist hanya dinonaktifkan agar riwayat tetap utuh. */
   async pointRemove(id: string): Promise<{ deactivated: boolean }> {
     const current = await this.pointOne(id);
+    // Nonaktifkan dulu agar item kosong di checklist draft ikut terbuang.
+    await this.db
+      .update(activitySchedules)
+      .set({ isActive: false })
+      .where(eq(activitySchedules.id, id));
+    await this.syncDrafts();
     const [used] = await this.db
       .select({ value: count() })
       .from(checklistItems)
       .where(eq(checklistItems.activityScheduleId, id));
 
     if (used?.value) {
-      await this.db
-        .update(activitySchedules)
-        .set({ isActive: false })
-        .where(eq(activitySchedules.id, id));
       return { deactivated: true };
     }
 
