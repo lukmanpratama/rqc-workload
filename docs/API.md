@@ -45,7 +45,7 @@ Bentuk `data` ada di `packages/shared/src/types/workload.ts`, bentuk request di
 | GET | `/workload/daily/:id` | Detail checklist |
 | PATCH | `/workload/cells/:id` | `{ model }` dari daftar Model global (null = kosongkan); pilihan hanya menyimpan Model. `{ poMasterId }` lama tetap didukung |
 | DELETE | `/workload/cells/:id` | Hapus Cell yang belum dikirim |
-| GET | `/workload/cells/:id/model-options` | Model unik dari seluruh master, tidak terikat Factory/Cell; `q` mencari awalan Model |
+| GET | `/workload/cells/:id/model-options` | Model unik dari seluruh master, tidak terikat Factory/Cell; `q` mencari awalan Model tanpa membedakan kapital |
 | GET | `/workload/cells/:id/po-options` | Endpoint lama; `q` mencari awalan Model. Tanpa `q`: PO untuk Cell itu |
 | POST | `/workload/cells/:id/submit` | Kirim satu Cell; 422 bila ada point belum lengkap |
 | GET | `/workload/defects` | Master defect (area, nama, deskripsi) |

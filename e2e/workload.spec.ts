@@ -123,8 +123,15 @@ test.describe('Checklist RQC', () => {
         `/workload/cells/${cell.id}/model-options`,
       );
       test.skip(options.body.data.length === 0, 'Master Model kosong');
+      const selectedModel = options.body.data[0]!.model;
+      const lowercaseMatches = await call<{ model: string }[]>(
+        page.request,
+        'GET',
+        `/workload/cells/${cell.id}/model-options?q=${encodeURIComponent(selectedModel.toLowerCase())}`,
+      );
+      expect(lowercaseMatches.body.data.map((option) => option.model)).toContain(selectedModel);
       await call(page.request, 'PATCH', `/workload/cells/${cell.id}`, {
-        model: options.body.data[0]!.model,
+        model: selectedModel,
       });
 
       for (const item of items as ItemDto[]) await patch(page.request, item.id, { result: 'OK' });

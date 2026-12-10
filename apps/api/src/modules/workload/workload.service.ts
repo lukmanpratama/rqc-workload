@@ -24,7 +24,7 @@ import type {
   UpdateFindingInput,
   UpdateItemInput,
 } from '@rqc/validation';
-import { and, asc, count, desc, eq, gte, inArray, isNull, like, lte, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gte, ilike, inArray, isNull, lte, sql } from 'drizzle-orm';
 
 import { PaginatedResult } from '../../common/paginated-result.js';
 import type { Env } from '../../config/env.validation.js';
@@ -410,7 +410,7 @@ export class WorkloadService {
     return this.db
       .selectDistinct({ model: poMasters.model })
       .from(poMasters)
-      .where(like(poMasters.model, `${prefix}%`))
+      .where(ilike(poMasters.model, `${prefix}%`))
       .orderBy(asc(poMasters.model))
       .limit(20);
   }
@@ -450,7 +450,7 @@ export class WorkloadService {
     return this.db
       .select(columns)
       .from(poMasters)
-      .where(like(poMasters.model, `${prefix}%`))
+      .where(ilike(poMasters.model, `${prefix}%`))
       .orderBy(desc(sql`${poMasters.cellCode} = ${code}`), asc(poMasters.model))
       .limit(20);
   }

@@ -1,5 +1,5 @@
 import type { DashboardCounts, DashboardFindingDto, DashboardRankDto } from '@rqc/shared';
-import { useState } from 'react';
+import { useState, type KeyboardEvent } from 'react';
 import { Link } from 'react-router';
 
 import { inputClass, labelClass } from '@/components/forms/field-styles';
@@ -26,46 +26,143 @@ const pctOf = (counts: DashboardCounts, result: Result) =>
 const THEME = {
   OK: {
     label: 'OK',
-    ring: 'border-ok text-ok',
     soft: 'bg-ok-soft',
     text: 'text-ok',
   },
   NOT_OK: {
     label: 'NOT OK',
-    ring: 'border-fail text-fail',
     soft: 'bg-fail-soft',
     text: 'text-fail',
   },
 } as const;
 
-function SummaryCard({
-  result,
+function donutPoint(fraction: number, radius: number): string {
+  const angle = fraction * Math.PI * 2 - Math.PI / 2;
+  return `${60 + radius * Math.cos(angle)} ${60 + radius * Math.sin(angle)}`;
+}
+
+function donutSegment(start: number, end: number): string {
+  const largeArc = end - start > 0.5 ? 1 : 0;
+  const outerStart = donutPoint(start, 48);
+  const outerEnd = donutPoint(end, 48);
+  const innerEnd = donutPoint(end, 30);
+  const innerStart = donutPoint(start, 30);
+
+  return `M ${outerStart} A 48 48 0 ${largeArc} 1 ${outerEnd} L ${innerEnd} A 30 30 0 ${largeArc} 0 ${innerStart} Z`;
+}
+
+function DonutChart({
   counts,
   active,
-  onClick,
+  onSelect,
 }: {
-  result: Result;
   counts: DashboardCounts;
-  active: boolean;
-  onClick: () => void;
+  active: Result | null;
+  onSelect: (result: Result | null) => void;
 }) {
-  const theme = THEME[result];
+  const okEnd = counts.total === 0 ? 0 : counts.ok / counts.total;
+  const segments = [
+    { result: 'OK', start: 0, end: okEnd },
+    { result: 'NOT_OK', start: okEnd, end: 1 },
+  ] as const satisfies readonly { result: Result; start: number; end: number }[];
+  const visibleSegments = segments.filter(({ result }) => countOf(counts, result) > 0);
+
+  const select = (result: Result) => onSelect(active === result ? null : result);
+
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={cn(
-        'bg-surface rounded-xl border-2 p-4 text-left',
-        theme.ring,
-        active && theme.soft,
-      )}
-    >
-      <p className="text-sm font-bold">{theme.label}</p>
-      <p className="mt-1 text-3xl font-bold">{pct(pctOf(counts, result))}</p>
-      <p className="text-ink mt-1 text-sm">{countOf(counts, result)} checklist</p>
-      <p className="mt-1 text-xs">Klik untuk detail →</p>
-    </button>
+    <section className="border-line bg-surface flex flex-wrap items-center gap-5 rounded-xl border p-4">
+      <svg
+        viewBox="0 0 120 120"
+        role="group"
+        aria-label={`Donut hasil: ${counts.ok} OK dan ${counts.notOk} Not OK`}
+        className="size-36 shrink-0"
+      >
+        <circle
+          cx="60"
+          cy="60"
+          r="39"
+          fill="none"
+          stroke="var(--color-line)"
+          strokeWidth="18"
+        />
+        {visibleSegments.map(({ result, start, end }) => {
+          const color = result === 'OK' ? 'var(--color-ok)' : 'var(--color-fail)';
+          const fullCircle = end - start >= 1;
+          const label = `${THEME[result].label}: ${countOf(counts, result)} (${pct(pctOf(counts, result))})`;
+          const activate = () => select(result);
+          const onKeyDown = (event: KeyboardEvent<SVGPathElement | SVGCircleElement>) => {
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              activate();
+            }
+          };
+
+          return fullCircle ? (
+            <circle
+              key={result}
+              cx="60"
+              cy="60"
+              r="39"
+              fill="none"
+              stroke={color}
+              strokeWidth="18"
+              role="button"
+              tabIndex={0}
+              aria-label={label}
+              aria-pressed={active === result}
+              className="cursor-pointer"
+              onClick={activate}
+              onKeyDown={onKeyDown}
+            />
+          ) : (
+            <path
+              key={result}
+              d={donutSegment(start, end)}
+              fill={color}
+              role="button"
+              tabIndex={0}
+              aria-label={label}
+              aria-pressed={active === result}
+              className="cursor-pointer"
+              onClick={activate}
+              onKeyDown={onKeyDown}
+            />
+          );
+        })}
+        <text x="60" y="58" textAnchor="middle" className="fill-ink text-xl font-bold">
+          {counts.total}
+        </text>
+        <text x="60" y="73" textAnchor="middle" className="fill-muted text-[8px]">
+          DINILAI
+        </text>
+      </svg>
+      <div className="min-w-40 flex-1 space-y-2">
+        {(['OK', 'NOT_OK'] as const).map((result) => {
+          const selected = active === result;
+          return (
+            <button
+              key={result}
+              type="button"
+              aria-pressed={selected}
+              disabled={countOf(counts, result) === 0}
+              onClick={() => select(result)}
+              className={cn(
+                'flex w-full items-center justify-between gap-4 rounded-lg border p-3 text-left disabled:opacity-50',
+                selected ? THEME[result].soft : 'border-line',
+              )}
+            >
+              <span className="font-semibold">{THEME[result].label}</span>
+              <span className="text-right">
+                <span className={cn('block font-bold', THEME[result].text)}>
+                  {countOf(counts, result)} · {pct(pctOf(counts, result))}
+                </span>
+                <span className="text-muted text-xs">Klik untuk drill-down</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
   );
 }
 
@@ -432,30 +529,23 @@ export function DashboardViewPage() {
 
         {data && (
           <>
-            <div className="grid grid-cols-2 gap-3">
-              <SummaryCard
-                result="OK"
-                counts={data.summary}
-                active={result === 'OK'}
-                onClick={() => setResult(result === 'OK' ? null : 'OK')}
-              />
-              <SummaryCard
-                result="NOT_OK"
-                counts={data.summary}
-                active={result === 'NOT_OK'}
-                onClick={() => setResult(result === 'NOT_OK' ? null : 'NOT_OK')}
-              />
-            </div>
+            <DonutChart
+              counts={data.summary}
+              active={result}
+              onSelect={setResult}
+            />
 
-            <div className="space-y-3">
-              <h2 className="text-lg font-bold">Top 5 Not OK</h2>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <TopList title="Top Factory" rows={data.top.factories} />
-                <TopList title="Top Cell" rows={data.top.cells} />
-                <TopList title="Top Point" rows={data.top.points} />
-                <TopList title="Top RQC" rows={data.top.rqcs} />
+            {result === 'NOT_OK' && (
+              <div className="space-y-3">
+                <h2 className="text-lg font-bold">Top 5 Not OK</h2>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <TopList title="Top Factory" rows={data.top.factories} />
+                  <TopList title="Top Cell" rows={data.top.cells} />
+                  <TopList title="Top Point" rows={data.top.points} />
+                  <TopList title="Top RQC" rows={data.top.rqcs} />
+                </div>
               </div>
-            </div>
+            )}
 
             {result ? (
               <section className="space-y-3">
