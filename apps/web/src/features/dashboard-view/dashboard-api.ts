@@ -1,9 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import type {
-  DashboardChecklistRowDto,
-  DashboardFindingDto,
-  DashboardOverviewDto,
-} from '@rqc/shared';
+import type { DashboardOverviewDto } from '@rqc/shared';
 
 import { apiRequest } from '@/lib/api-client';
 
@@ -16,13 +12,6 @@ export interface DashboardFilters {
   cell: string;
   /** NIK RQC, kosong = semua. */
   rqc: string;
-}
-
-export interface PointRef {
-  result: 'OK' | 'NOT_OK';
-  area: string;
-  process: string;
-  title: string;
 }
 
 function search(params: Record<string, string>): string {
@@ -41,32 +30,5 @@ export function useOverview(filters: DashboardFilters) {
         })
       ).data,
     placeholderData: (previous) => previous,
-  });
-}
-
-export function useRows(filters: DashboardFilters, point: PointRef | null) {
-  return useQuery({
-    queryKey: ['dashboard', 'rows', filters, point],
-    enabled: point !== null,
-    queryFn: async ({ signal }) =>
-      (
-        await apiRequest<DashboardChecklistRowDto[]>(
-          `/dashboard/rows?${search({ ...filters, ...point! })}`,
-          { signal },
-        )
-      ).data,
-  });
-}
-
-export function useFinding(itemId: string | null) {
-  return useQuery({
-    queryKey: ['dashboard', 'finding', itemId],
-    enabled: itemId !== null,
-    queryFn: async ({ signal }) =>
-      (
-        await apiRequest<DashboardFindingDto>(`/dashboard/items/${itemId}`, {
-          signal,
-        })
-      ).data,
   });
 }

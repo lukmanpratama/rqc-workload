@@ -29,19 +29,16 @@ export interface DashboardRankDto extends DashboardCounts {
   detail: string;
 }
 
-/** Peringkat dengan Not OK terbanyak (hanya yang punya Not OK), maksimal 5 baris. */
-export interface DashboardTopDto {
-  factories: DashboardRankDto[];
-  cells: DashboardRankDto[];
-  points: DashboardRankDto[];
-  rqcs: DashboardRankDto[];
-}
-
-export interface DashboardDefectDto {
+export interface DashboardProcessDefectDto {
   name: string;
   qty: number;
   checklistCount: number;
-  rate: number;
+}
+
+export interface DashboardProcessDetailDto extends DashboardCounts {
+  area: string;
+  process: string;
+  defects: DashboardProcessDefectDto[];
 }
 
 export interface DashboardOverviewDto {
@@ -55,9 +52,8 @@ export interface DashboardOverviewDto {
   factories: string[];
   cellOptions: number[];
   rqcOptions: { nik: string; name: string }[];
-  top: DashboardTopDto;
   factoryStats: DashboardRankDto[];
-  defects: DashboardDefectDto[];
+  processDetails: DashboardProcessDetailDto[];
   summary: DashboardCounts;
   areas: DashboardAreaDto[];
 }
