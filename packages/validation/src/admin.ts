@@ -11,6 +11,30 @@ export const adminListQuerySchema = z.object({
   q: text(100).default(''),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(25),
+  sortBy: z
+    .enum([
+      '',
+      'nik',
+      'name',
+      'role',
+      'isActive',
+      'poNumber',
+      'article',
+      'model',
+      'destination',
+      'cellCode',
+      'factoryCode',
+      'area',
+      'description',
+      'startTime',
+      'endTime',
+      'number',
+      'process',
+      'title',
+      'type',
+    ])
+    .default(''),
+  sortOrder: z.enum(['asc', 'desc']).default('asc'),
 });
 export type AdminListQuery = z.infer<typeof adminListQuerySchema>;
 
@@ -76,6 +100,10 @@ export const adminChecklistQuerySchema = adminListQuerySchema.extend({
   to: isoDate.optional(),
   factory: text(50).default(''),
   status: z.enum(['all', 'sent', 'draft']).default('all'),
+  sortBy: z
+    .enum(['date', 'factory', 'cell', 'nik', 'rqc', 'po', 'ok', 'notOk', 'na', 'pending', 'status'])
+    .default('date'),
+  sortOrder: z.enum(['asc', 'desc']).default('desc'),
 });
 export type AdminChecklistQuery = z.infer<typeof adminChecklistQuerySchema>;
 

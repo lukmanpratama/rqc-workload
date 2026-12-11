@@ -71,6 +71,21 @@ export class AdminChecklistsService {
 
   async list(query: AdminChecklistQuery): Promise<PaginatedResult<AdminCellRowDto>> {
     const where = this.where(query);
+    const sortColumn = {
+      date: dailyChecklists.checklistDate,
+      factory: factories.name,
+      cell: cells.number,
+      nik: users.nik,
+      rqc: users.name,
+      po: dailyCellChecks.poNumber,
+      ok: this.tally('OK'),
+      notOk: this.tally('NOT_OK'),
+      na: this.tally('NA'),
+      pending: sql<number>`count(*) filter (where ${checklistItems.result} is null)::int`,
+      status: dailyCellChecks.submittedAt,
+    }[query.sortBy];
+    const primaryOrder =
+      query.sortOrder === 'asc' ? asc(sortColumn) : desc(sortColumn);
 
     const [total] = await this.db
       .select({ value: count() })
@@ -112,7 +127,7 @@ export class AdminChecklistsService {
         users.nik,
         users.name,
       )
-      .orderBy(desc(dailyChecklists.checklistDate), asc(factories.name), asc(cells.number))
+      .orderBy(primaryOrder, desc(dailyChecklists.checklistDate), asc(factories.name), asc(cells.number))
       .limit(query.limit)
       .offset((query.page - 1) * query.limit);
 

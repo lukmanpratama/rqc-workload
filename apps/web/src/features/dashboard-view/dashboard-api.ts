@@ -11,6 +11,7 @@ export interface DashboardFilters {
   from: string;
   to: string;
   factory: string;
+  area: string;
   /** Nomor Cell, kosong = semua. */
   cell: string;
   /** NIK RQC, kosong = semua. */

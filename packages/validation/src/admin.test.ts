@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { userCreateSchema, userUpdateSchema } from './admin.js';
+import {
+  adminChecklistQuerySchema,
+  adminListQuerySchema,
+  userCreateSchema,
+  userUpdateSchema,
+} from './admin.js';
 
 const user = {
   nik: '12345',
@@ -18,5 +23,24 @@ describe('user master schemas', () => {
   it('allows updates without changing the existing password', () => {
     expect(userUpdateSchema.safeParse(user).success).toBe(true);
     expect(userUpdateSchema.safeParse({ ...user, password: 'short' }).success).toBe(false);
+  });
+});
+
+describe('admin checklist query schema', () => {
+  it('defaults sorting to newest first and accepts supported sort columns', () => {
+    expect(adminChecklistQuerySchema.parse({}).sortBy).toBe('date');
+    expect(adminChecklistQuerySchema.parse({}).sortOrder).toBe('desc');
+    expect(adminChecklistQuerySchema.safeParse({ sortBy: 'notOk', sortOrder: 'asc' }).success).toBe(
+      true,
+    );
+    expect(adminChecklistQuerySchema.safeParse({ sortBy: 'password' }).success).toBe(false);
+  });
+});
+
+describe('master list query schema', () => {
+  it('accepts supported sorting and rejects unknown columns', () => {
+    expect(adminListQuerySchema.parse({}).sortBy).toBe('');
+    expect(adminListQuerySchema.safeParse({ sortBy: 'name', sortOrder: 'desc' }).success).toBe(true);
+    expect(adminListQuerySchema.safeParse({ sortBy: 'password' }).success).toBe(false);
   });
 });

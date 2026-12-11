@@ -27,7 +27,7 @@ import type {
   UserUpdateInput,
 } from '@rqc/validation';
 import { ConfigService } from '@nestjs/config';
-import { and, asc, count, eq, ilike, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, or, sql } from 'drizzle-orm';
 
 import type { Env } from '../../config/env.validation.js';
 import { PaginatedResult } from '../../common/paginated-result.js';
@@ -101,8 +101,29 @@ export class AdminMastersService implements OnApplicationBootstrap {
 
   // ---------- Users ----------
 
-  async userList({ q, page, limit }: AdminListQuery): Promise<PaginatedResult<UserMasterDto>> {
-    const where = q ? or(ilike(users.nik, like(q)), ilike(users.name, like(q))) : undefined;
+  async userList({
+    q,
+    page,
+    limit,
+    sortBy,
+    sortOrder,
+  }: AdminListQuery): Promise<PaginatedResult<UserMasterDto>> {
+    const where = q
+      ? or(
+          ilike(users.nik, like(q)),
+          ilike(users.name, like(q)),
+          ilike(sql<string>`${users.role}::text`, like(q)),
+          ilike(sql<string>`case when ${users.isActive} then 'aktif' else 'nonaktif' end`, like(q)),
+        )
+      : undefined;
+    const sortColumn =
+      sortBy === 'name'
+        ? users.name
+        : sortBy === 'role'
+          ? users.role
+          : sortBy === 'isActive'
+            ? users.isActive
+            : users.nik;
     const [total] = await this.db.select({ value: count() }).from(users).where(where);
     const items = await this.db
       .select({
@@ -114,7 +135,7 @@ export class AdminMastersService implements OnApplicationBootstrap {
       })
       .from(users)
       .where(where)
-      .orderBy(asc(users.nik))
+      .orderBy(sortOrder === 'desc' ? desc(sortColumn) : asc(sortColumn))
       .limit(limit)
       .offset((page - 1) * limit);
     return new PaginatedResult(items, page, limit, total?.value ?? 0);
@@ -208,7 +229,13 @@ export class AdminMastersService implements OnApplicationBootstrap {
 
   // ---------- PO ----------
 
-  async poList({ q, page, limit }: AdminListQuery): Promise<PaginatedResult<PoMasterDto>> {
+  async poList({
+    q,
+    page,
+    limit,
+    sortBy,
+    sortOrder,
+  }: AdminListQuery): Promise<PaginatedResult<PoMasterDto>> {
     const where = q
       ? or(
           ilike(poMasters.poNumber, like(q)),
@@ -216,14 +243,31 @@ export class AdminMastersService implements OnApplicationBootstrap {
           ilike(poMasters.model, like(q)),
           ilike(poMasters.destination, like(q)),
           ilike(poMasters.cellCode, like(q)),
+          ilike(poMasters.factoryCode, like(q)),
         )
       : undefined;
+    const sortColumn =
+      sortBy === 'article'
+        ? poMasters.article
+        : sortBy === 'model'
+          ? poMasters.model
+          : sortBy === 'destination'
+            ? poMasters.destination
+            : sortBy === 'cellCode'
+              ? poMasters.cellCode
+              : sortBy === 'factoryCode'
+                ? poMasters.factoryCode
+                : poMasters.poNumber;
     const [total] = await this.db.select({ value: count() }).from(poMasters).where(where);
     const items = await this.db
       .select()
       .from(poMasters)
       .where(where)
-      .orderBy(asc(poMasters.poNumber), asc(poMasters.article))
+      .orderBy(
+        sortOrder === 'desc' ? desc(sortColumn) : asc(sortColumn),
+        asc(poMasters.poNumber),
+        asc(poMasters.article),
+      )
       .limit(limit)
       .offset((page - 1) * limit);
     return new PaginatedResult(items, page, limit, total?.value ?? 0);
@@ -305,7 +349,13 @@ export class AdminMastersService implements OnApplicationBootstrap {
 
   // ---------- Defect ----------
 
-  async defectList({ q, page, limit }: AdminListQuery): Promise<PaginatedResult<DefectMasterDto>> {
+  async defectList({
+    q,
+    page,
+    limit,
+    sortBy,
+    sortOrder,
+  }: AdminListQuery): Promise<PaginatedResult<DefectMasterDto>> {
     const where = q
       ? or(
           ilike(defectMasters.name, like(q)),
@@ -313,12 +363,22 @@ export class AdminMastersService implements OnApplicationBootstrap {
           ilike(defectMasters.description, like(q)),
         )
       : undefined;
+    const sortColumn =
+      sortBy === 'name'
+        ? defectMasters.name
+        : sortBy === 'description'
+          ? defectMasters.description
+          : defectMasters.area;
     const [total] = await this.db.select({ value: count() }).from(defectMasters).where(where);
     const items = await this.db
       .select()
       .from(defectMasters)
       .where(where)
-      .orderBy(asc(defectMasters.area), asc(defectMasters.name))
+      .orderBy(
+        sortOrder === 'desc' ? desc(sortColumn) : asc(sortColumn),
+        asc(defectMasters.area),
+        asc(defectMasters.name),
+      )
       .limit(limit)
       .offset((page - 1) * limit);
     return new PaginatedResult(items, page, limit, total?.value ?? 0);

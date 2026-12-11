@@ -69,7 +69,7 @@ export function LoginPage() {
           {login.isPending ? 'Memproses…' : 'Masuk'}
         </Button>
         <Button asChild variant="outline" className="w-full">
-          <Link to="/dashboard">Go to dashboard</Link>
+          <Link to="/dashboard">Dashboard View</Link>
         </Button>
         <Link
           to="/reset-password"

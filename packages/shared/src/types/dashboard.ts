@@ -37,6 +37,13 @@ export interface DashboardTopDto {
   rqcs: DashboardRankDto[];
 }
 
+export interface DashboardDefectDto {
+  name: string;
+  qty: number;
+  checklistCount: number;
+  rate: number;
+}
+
 export interface DashboardOverviewDto {
   from: string;
   to: string;
@@ -49,6 +56,8 @@ export interface DashboardOverviewDto {
   cellOptions: number[];
   rqcOptions: { nik: string; name: string }[];
   top: DashboardTopDto;
+  factoryStats: DashboardRankDto[];
+  defects: DashboardDefectDto[];
   summary: DashboardCounts;
   areas: DashboardAreaDto[];
 }

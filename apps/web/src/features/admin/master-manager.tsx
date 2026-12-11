@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
 
 import { inputClass, labelClass } from '@/components/forms/field-styles';
 import { Button } from '@/components/ui/button';
@@ -23,6 +23,8 @@ export interface Field {
 export interface Column<T> {
   header: string;
   cell: (row: T) => ReactNode;
+  sortKey: string;
+  value: (row: T) => string | number | boolean;
 }
 
 type Row = { id: string | number };
@@ -170,20 +172,49 @@ export function MasterManager<T extends Row>({
 }: Props<T>) {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
-  const [editing, setEditing] = useState<{ id: string | number | null; values: FormValues } | null>(
-    null,
-  );
+  const [sort, setSort] = useState({ sortBy: '', sortOrder: 'asc' as 'asc' | 'desc' });
+  const [editing, setEditing] = useState<{
+    mode: 'view' | 'edit' | 'create';
+    id: string | number | null;
+    values: FormValues;
+  } | null>(null);
   const [notice, setNotice] = useState('');
   const fileInput = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const [importMode, setImportMode] = useState<'append' | 'replace'>('append');
 
-  const pagedQuery = useAdminPage<T>(path, { q: search, page, limit: PAGE_SIZE }, paged);
+  const pagedQuery = useAdminPage<T>(
+    path,
+    { q: search, page, limit: PAGE_SIZE, ...sort },
+    paged,
+  );
   const listQuery = useAdminList<T>(path, !paged);
   const rows = paged
     ? (pagedQuery.data?.items ?? [])
-    : (listQuery.data ?? []).filter((row) =>
-        describe(row).toLowerCase().includes(search.trim().toLowerCase()),
-      );
+    : (listQuery.data ?? [])
+        .filter((row) =>
+          search.trim()
+            ? columns.some((column) =>
+                String(column.value(row))
+                  .toLowerCase()
+                  .includes(search.trim().toLowerCase()),
+              )
+            : true,
+        )
+        .sort((a, b) => {
+          const column = columns.find((item) => item.sortKey === sort.sortBy);
+          if (!column) return 0;
+          const left = column.value(a);
+          const right = column.value(b);
+          const order =
+            typeof left === 'number' && typeof right === 'number'
+              ? left - right
+              : String(left).localeCompare(String(right), undefined, {
+                  numeric: true,
+                  sensitivity: 'base',
+                });
+          return sort.sortOrder === 'asc' ? order : -order;
+        });
   const meta = paged ? pagedQuery.data?.meta : undefined;
   const loading = paged ? pagedQuery.isPending : listQuery.isPending;
   const loadError = paged ? pagedQuery.error : listQuery.error;
@@ -197,11 +228,18 @@ export function MasterManager<T extends Row>({
   const remove = useAdminMutation((id: string | number) => adminApi.remove<unknown>(path, id));
   const importFile = useAdminMutation((file: File) => adminApi.importCsv(path, file, importMode));
 
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    if (editing && !dialog.open) dialog.showModal();
+    else if (!editing && dialog.open) dialog.close();
+  }, [editing]);
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
     save.mutate(undefined, {
       onSuccess: () => {
-        setNotice(editing?.id === null ? 'Data ditambahkan.' : 'Perubahan disimpan.');
+        setNotice(editing?.mode === 'create' ? 'Data ditambahkan.' : 'Perubahan disimpan.');
         setEditing(null);
       },
     });
@@ -251,7 +289,7 @@ export function MasterManager<T extends Row>({
         <input
           type="search"
           aria-label={`Cari ${title}`}
-          placeholder="Cari…"
+          placeholder="Filter semua kolom…"
           className={`${inputClass} max-w-56`}
           value={search}
           onChange={(event) => {
@@ -259,7 +297,9 @@ export function MasterManager<T extends Row>({
             setPage(1);
           }}
         />
-        <Button onClick={() => setEditing({ id: null, values: { ...blank } })}>+ Tambah</Button>
+        <Button onClick={() => setEditing({ mode: 'create', id: null, values: { ...blank } })}>
+          + Tambah
+        </Button>
         {exportPath && (
           <Button asChild variant="outline">
             <a href={exportUrl(exportPath)}>Ekspor CSV</a>
@@ -303,35 +343,89 @@ export function MasterManager<T extends Row>({
         </p>
       )}
 
-      {editing && (
-        <form
-          onSubmit={submit}
-          className="border-accent bg-surface grid gap-3 rounded-xl border p-4 sm:grid-cols-2"
-        >
-          <h3 className="font-bold sm:col-span-2">
-            {editing.id === null ? `Tambah ${title}` : `Ubah ${title}`}
-          </h3>
-          {fields.map((field) => (
-            <FormField
-              key={field.name}
-              field={field}
-              value={editing.values[field.name] ?? ''}
-              required={field.required || (field.requiredOnCreate === true && editing.id === null)}
-              onChange={(value) =>
-                setEditing({ ...editing, values: { ...editing.values, [field.name]: value } })
-              }
-            />
-          ))}
-          <div className="flex gap-3 sm:col-span-2">
-            <Button type="submit" disabled={save.isPending}>
-              {save.isPending ? 'Menyimpan…' : 'Simpan'}
-            </Button>
-            <Button variant="outline" onClick={() => setEditing(null)}>
-              Batal
-            </Button>
+      <dialog
+        ref={dialogRef}
+        aria-labelledby="master-dialog-title"
+        className="bg-surface text-ink m-auto max-h-[90dvh] w-[min(48rem,calc(100%-2rem))] overflow-y-auto rounded-xl p-0 shadow-xl backdrop:bg-black/50"
+        onClose={() => setEditing(null)}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) setEditing(null);
+        }}
+      >
+        {editing && (
+          <div className="p-5">
+            {editing.mode === 'view' ? (
+              <>
+                <h3 id="master-dialog-title" className="mb-4 text-lg font-bold">
+                  Detail {title}
+                </h3>
+                <dl className="grid gap-3 sm:grid-cols-2">
+                  {fields
+                    .filter((field) => field.type !== 'password')
+                    .map((field) => {
+                      const rawValue = editing.values[field.name] ?? '';
+                      const value =
+                        field.type === 'checkbox'
+                          ? rawValue === true
+                            ? 'Aktif'
+                            : 'Nonaktif'
+                          : field.type === 'select'
+                            ? (field.options?.find((option) => option.value === rawValue)?.label ??
+                              String(rawValue))
+                            : String(rawValue) || '–';
+                      return (
+                        <div key={field.name} className={field.wide ? 'sm:col-span-2' : undefined}>
+                          <dt className="text-muted text-xs font-semibold">{field.label}</dt>
+                          <dd className="mt-1 whitespace-pre-wrap break-words text-sm">{value}</dd>
+                        </div>
+                      );
+                    })}
+                </dl>
+                <div className="mt-5 flex justify-end gap-2">
+                  <Button
+                    onClick={() =>
+                      setEditing({ ...editing, mode: 'edit', values: { ...editing.values } })
+                    }
+                  >
+                    Ubah
+                  </Button>
+                  <Button variant="outline" onClick={() => setEditing(null)}>
+                    Tutup
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
+                <h3 id="master-dialog-title" className="text-lg font-bold sm:col-span-2">
+                  {editing.mode === 'create' ? `Tambah ${title}` : `Ubah ${title}`}
+                </h3>
+                {fields.map((field) => (
+                  <FormField
+                    key={field.name}
+                    field={field}
+                    value={editing.values[field.name] ?? ''}
+                    required={
+                      field.required ||
+                      (field.requiredOnCreate === true && editing.mode === 'create')
+                    }
+                    onChange={(value) =>
+                      setEditing({ ...editing, values: { ...editing.values, [field.name]: value } })
+                    }
+                  />
+                ))}
+                <div className="flex gap-3 sm:col-span-2">
+                  <Button type="submit" disabled={save.isPending}>
+                    {save.isPending ? 'Menyimpan…' : 'Simpan'}
+                  </Button>
+                  <Button type="button" variant="outline" onClick={() => setEditing(null)}>
+                    Batal
+                  </Button>
+                </div>
+              </form>
+            )}
           </div>
-        </form>
-      )}
+        )}
+      </dialog>
 
       <div className="border-line bg-surface overflow-x-auto rounded-xl border">
         <table className="w-full text-left text-sm">
@@ -339,7 +433,23 @@ export function MasterManager<T extends Row>({
             <tr>
               {columns.map((column) => (
                 <th key={column.header} className="px-3 py-2 font-semibold whitespace-nowrap">
-                  {column.header}
+                  <button
+                    type="button"
+                    aria-label={`Urutkan berdasarkan ${column.header}`}
+                    onClick={() =>
+                      setSort((current) => ({
+                        sortBy: column.sortKey,
+                        sortOrder:
+                          current.sortBy === column.sortKey && current.sortOrder === 'asc'
+                            ? 'desc'
+                            : 'asc',
+                      }))
+                    }
+                    className="hover:text-ink"
+                  >
+                    {column.header}
+                    {sort.sortBy === column.sortKey ? (sort.sortOrder === 'asc' ? ' ↑' : ' ↓') : ''}
+                  </button>
                 </th>
               ))}
               <th className="px-3 py-2" />
@@ -371,7 +481,18 @@ export function MasterManager<T extends Row>({
                   <button
                     type="button"
                     className="text-accent px-2 py-1 font-semibold"
-                    onClick={() => setEditing({ id: row.id, values: toForm(row) })}
+                    onClick={() =>
+                      setEditing({ mode: 'view', id: row.id, values: toForm(row) })
+                    }
+                  >
+                    Lihat
+                  </button>
+                  <button
+                    type="button"
+                    className="text-accent px-2 py-1 font-semibold"
+                    onClick={() =>
+                      setEditing({ mode: 'edit', id: row.id, values: toForm(row) })
+                    }
                   >
                     Ubah
                   </button>

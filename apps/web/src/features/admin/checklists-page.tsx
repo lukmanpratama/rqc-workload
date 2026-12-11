@@ -1,5 +1,5 @@
 import type { AdminCellDetailDto, AdminCellRowDto, AdminItemDto } from '@rqc/shared';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { inputClass, labelClass } from '@/components/forms/field-styles';
 import { Badge } from '@/components/ui/badge';
@@ -64,7 +64,18 @@ function ItemEditor({ item, onSave }: { item: AdminItemDto; onSave: (change: obj
   );
 }
 
-function CellDetail({ id, onClose }: { id: string; onClose: () => void }) {
+function CellDetail({
+  id,
+  mode,
+  onClose,
+  onEdit,
+}: {
+  id: string;
+  mode: 'view' | 'edit';
+  onClose: () => void;
+  onEdit: () => void;
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const detail = useAdminDetail<AdminCellDetailDto>('cells', id);
   const changeItem = useAdminMutation(({ itemId, change }: { itemId: string; change: object }) =>
     adminApi.update('items', itemId, change),
@@ -74,115 +85,213 @@ function CellDetail({ id, onClose }: { id: string; onClose: () => void }) {
   const removeChecklist = useAdminMutation((checklistId: string) =>
     adminApi.remove('checklists', checklistId),
   );
-  const error = detail.error ?? changeItem.error ?? reopen.error ?? removeCell.error;
-
-  if (detail.isPending) return <p className="text-muted">Memuat…</p>;
-  if (!detail.data)
-    return (
-      <p role="alert" className="text-fail">
-        {errorMessage(detail.error)}
-      </p>
-    );
+  const error =
+    detail.error ?? changeItem.error ?? reopen.error ?? removeCell.error ?? removeChecklist.error;
   const cell = detail.data;
 
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (dialog && !dialog.open) dialog.showModal();
+    return () => {
+      if (dialog?.open) dialog.close();
+    };
+  }, []);
+
   return (
-    <div className="border-accent bg-surface space-y-3 rounded-xl border p-4">
-      <div className="flex flex-wrap items-start gap-3">
-        <div className="mr-auto">
-          <h3 className="text-lg font-bold">
-            {cell.factory} · {cell.cell}
-          </h3>
-          <p className="text-muted text-sm">
-            {cell.date} · {cell.nik} · {cell.rqc}
-          </p>
-          <p className="text-sm">
-            PO {cell.poNumber || '–'} · {cell.article || '–'} · {cell.model || '–'} ·{' '}
-            {cell.destination || '–'}
-          </p>
-          <p className="mt-1 flex gap-2 text-xs">
-            <Badge tone={cell.sent ? 'ok' : 'neutral'}>{cell.sent ? 'Terkirim' : 'Draft'}</Badge>
-            <Badge tone="ok">{cell.ok} OK</Badge>
-            <Badge tone="fail">{cell.notOk} Not OK</Badge>
-            <Badge tone="neutral">{cell.na} NA</Badge>
-            {cell.pending > 0 && <Badge tone="info">{cell.pending} belum dinilai</Badge>}
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {cell.sent && (
-            <Button variant="outline" disabled={reopen.isPending} onClick={() => reopen.mutate()}>
-              Buka kembali
-            </Button>
+    <dialog
+      ref={dialogRef}
+      aria-label={mode === 'view' ? 'Lihat checklist' : 'Edit checklist'}
+      onClose={onClose}
+      className="border-line bg-surface m-auto max-h-[90dvh] w-[min(64rem,calc(100%_-_2rem))] overflow-y-auto rounded-xl border p-4 shadow-xl backdrop:bg-ink/50"
+    >
+      {detail.isPending ? (
+        <p className="text-muted">Memuat…</p>
+      ) : !cell ? (
+        <p role="alert" className="text-fail">
+          {errorMessage(detail.error)}
+        </p>
+      ) : (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-start gap-3">
+            <div className="mr-auto">
+              <h3 className="text-lg font-bold">
+                {mode === 'view' ? 'Detail Checklist' : 'Edit Checklist'} · {cell.factory} ·{' '}
+                {cell.cell}
+              </h3>
+              <p className="text-muted text-sm">
+                {cell.date} · {cell.nik} · {cell.rqc}
+              </p>
+              <p className="text-sm">
+                PO {cell.poNumber || '–'} · {cell.article || '–'} · {cell.model || '–'} ·{' '}
+                {cell.destination || '–'}
+              </p>
+              <p className="mt-1 flex gap-2 text-xs">
+                <Badge tone={cell.sent ? 'ok' : 'neutral'}>{cell.sent ? 'Terkirim' : 'Draft'}</Badge>
+                <Badge tone="ok">{cell.ok} OK</Badge>
+                <Badge tone="fail">{cell.notOk} Not OK</Badge>
+                <Badge tone="neutral">{cell.na} NA</Badge>
+                {cell.pending > 0 && <Badge tone="info">{cell.pending} belum dinilai</Badge>}
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {mode === 'view' ? (
+                <Button onClick={onEdit}>Edit</Button>
+              ) : (
+                <>
+                  {cell.sent && (
+                    <Button
+                      variant="outline"
+                      disabled={reopen.isPending}
+                      onClick={() => reopen.mutate()}
+                    >
+                      Buka kembali
+                    </Button>
+                  )}
+                  <Button
+                    variant="outline"
+                    className="text-fail"
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          `Hapus Cell ini beserta seluruh isi dan foto defect-nya?\n\n${cell.factory} · ${cell.cell} · ${cell.date}`,
+                        )
+                      ) {
+                        removeCell.mutate(undefined, { onSuccess: onClose });
+                      }
+                    }}
+                  >
+                    Hapus Cell
+                  </Button>
+                  <Button
+                    variant="outline"
+                    className="text-fail"
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          `Hapus SELURUH checklist ${cell.rqc} tanggal ${cell.date} (semua Cell di dalamnya)?`,
+                        )
+                      ) {
+                        removeChecklist.mutate(cell.checklistId, { onSuccess: onClose });
+                      }
+                    }}
+                  >
+                    Hapus semua Cell hari itu
+                  </Button>
+                </>
+              )}
+              <Button variant="outline" onClick={() => dialogRef.current?.close()}>
+                Tutup
+              </Button>
+            </div>
+          </div>
+
+          {error && (
+            <p role="alert" className="bg-fail-soft text-fail rounded-lg px-3 py-2 text-sm">
+              {errorMessage(error)}
+            </p>
           )}
-          <Button
-            variant="outline"
-            className="text-fail"
-            onClick={() => {
-              if (
-                window.confirm(
-                  `Hapus Cell ini beserta seluruh isi dan foto defect-nya?\n\n${cell.factory} · ${cell.cell} · ${cell.date}`,
-                )
-              ) {
-                removeCell.mutate(undefined, { onSuccess: onClose });
-              }
-            }}
-          >
-            Hapus Cell
-          </Button>
-          <Button
-            variant="outline"
-            className="text-fail"
-            onClick={() => {
-              if (
-                window.confirm(
-                  `Hapus SELURUH checklist ${cell.rqc} tanggal ${cell.date} (semua Cell di dalamnya)?`,
-                )
-              ) {
-                removeChecklist.mutate(cell.checklistId, { onSuccess: onClose });
-              }
-            }}
-          >
-            Hapus semua Cell hari itu
-          </Button>
-          <Button variant="outline" onClick={onClose}>
-            Tutup
-          </Button>
+          {mode === 'edit' && cell.sent && (
+            <p className="text-muted text-xs">
+              Cell ini sudah dikirim RQC. Perubahan admin langsung tersimpan.
+            </p>
+          )}
+
+          {mode === 'view' ? (
+            <ul className="divide-line divide-y">
+              {cell.items.map((item) => (
+                <li key={item.id} className="space-y-1 py-3 text-sm">
+                  <p className="text-muted text-xs">
+                    {item.startTime}–{item.endTime} · {item.area} · {item.process || '–'} · No{' '}
+                    {item.number}
+                  </p>
+                  <p className="font-semibold">{item.title}</p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge
+                      tone={
+                        item.result === 'OK'
+                          ? 'ok'
+                          : item.result === 'NOT_OK'
+                            ? 'fail'
+                            : 'neutral'
+                      }
+                    >
+                      {item.result ?? 'Belum dipilih'}
+                    </Badge>
+                    {item.findingCount > 0 && (
+                      <span className="text-muted">{item.findingCount} defect finding</span>
+                    )}
+                  </div>
+                  {item.remarks && <p>Remarks: {item.remarks}</p>}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <ul>
+              {cell.items.map((item) => (
+                <ItemEditor
+                  key={`${item.id}:${item.result}:${item.remarks}`}
+                  item={item}
+                  onSave={(change) => changeItem.mutate({ itemId: item.id, change })}
+                />
+              ))}
+            </ul>
+          )}
         </div>
-      </div>
-
-      {error && (
-        <p role="alert" className="bg-fail-soft text-fail rounded-lg px-3 py-2 text-sm">
-          {errorMessage(error)}
-        </p>
       )}
-      {cell.sent && (
-        <p className="text-muted text-xs">
-          Cell ini sudah dikirim RQC. Perubahan admin langsung tersimpan.
-        </p>
-      )}
-
-      <ul>
-        {cell.items.map((item) => (
-          <ItemEditor
-            key={`${item.id}:${item.result}:${item.remarks}`}
-            item={item}
-            onSave={(change) => changeItem.mutate({ itemId: item.id, change })}
-          />
-        ))}
-      </ul>
-    </div>
+    </dialog>
   );
 }
 
 const PAGE_SIZE = 25;
+type SortField =
+  | 'date'
+  | 'factory'
+  | 'cell'
+  | 'nik'
+  | 'rqc'
+  | 'po'
+  | 'ok'
+  | 'notOk'
+  | 'na'
+  | 'pending'
+  | 'status';
+
+const TABLE_COLUMNS: { key: SortField; label: string }[] = [
+  { key: 'date', label: 'Tanggal' },
+  { key: 'factory', label: 'Factory' },
+  { key: 'cell', label: 'Cell' },
+  { key: 'nik', label: 'NIK' },
+  { key: 'rqc', label: 'RQC' },
+  { key: 'po', label: 'PO' },
+  { key: 'ok', label: 'OK' },
+  { key: 'notOk', label: 'Not OK' },
+  { key: 'na', label: 'NA' },
+  { key: 'pending', label: 'Belum' },
+  { key: 'status', label: 'Status' },
+];
 
 export function ChecklistsPage() {
   const [filters, setFilters] = useState({ from: '', to: '', factory: '', status: 'all', q: '' });
   const [page, setPage] = useState(1);
-  const [openCell, setOpenCell] = useState<string | null>(null);
-  const params: Params = { ...filters, page, limit: PAGE_SIZE };
+  const [openCell, setOpenCell] = useState<{
+    id: string;
+    mode: 'view' | 'edit';
+  } | null>(null);
+  const [sort, setSort] = useState<{ sortBy: SortField; sortOrder: 'asc' | 'desc' }>({
+    sortBy: 'date',
+    sortOrder: 'desc',
+  });
+  const params: Params = { ...filters, ...sort, page, limit: PAGE_SIZE };
   const list = useAdminPage<AdminCellRowDto>('cells', params);
   const set = (key: keyof typeof filters, value: string) => {
     setFilters({ ...filters, [key]: value });
+    setPage(1);
+  };
+  const sortBy = (key: SortField) => {
+    setSort((current) => ({
+      sortBy: key,
+      sortOrder: current.sortBy === key && current.sortOrder === 'asc' ? 'desc' : 'asc',
+    }));
     setPage(1);
   };
   const meta = list.data?.meta;
@@ -272,63 +381,67 @@ export function ChecklistsPage() {
         </p>
       )}
 
-      {openCell && <CellDetail key={openCell} id={openCell} onClose={() => setOpenCell(null)} />}
+      {openCell && (
+        <CellDetail
+          key={openCell.id}
+          id={openCell.id}
+          mode={openCell.mode}
+          onClose={() => setOpenCell(null)}
+          onEdit={() => setOpenCell({ id: openCell.id, mode: 'edit' })}
+        />
+      )}
 
       <div className="border-line bg-surface overflow-x-auto rounded-xl border">
         <table className="w-full text-left text-sm">
           <thead className="bg-canvas text-muted text-xs uppercase">
             <tr>
-              {[
-                'Tanggal',
-                'Factory · Cell',
-                'NIK',
-                'RQC',
-                'PO',
-                'OK',
-                'Not OK',
-                'NA',
-                'Belum',
-                'Status',
-              ].map((h) => (
-                <th key={h} className="px-3 py-2 font-semibold whitespace-nowrap">
-                  {h}
+              {TABLE_COLUMNS.map(({ key, label }) => (
+                <th
+                  key={key}
+                  aria-sort={
+                    sort.sortBy === key
+                      ? sort.sortOrder === 'asc'
+                        ? 'ascending'
+                        : 'descending'
+                      : 'none'
+                  }
+                  className="px-3 py-2 font-semibold whitespace-nowrap"
+                >
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-1"
+                    onClick={() => sortBy(key)}
+                  >
+                    {label}
+                    <span aria-hidden="true">
+                      {sort.sortBy === key ? (sort.sortOrder === 'asc' ? '↑' : '↓') : '↕'}
+                    </span>
+                  </button>
                 </th>
               ))}
+              <th className="px-3 py-2">Aksi</th>
             </tr>
           </thead>
           <tbody className="divide-line divide-y">
             {list.isPending && (
               <tr>
-                <td className="text-muted px-3 py-4" colSpan={10}>
+                <td className="text-muted px-3 py-4" colSpan={TABLE_COLUMNS.length + 1}>
                   Memuat…
                 </td>
               </tr>
             )}
             {list.data?.items.length === 0 && (
               <tr>
-                <td className="text-muted px-3 py-4" colSpan={10}>
+                <td className="text-muted px-3 py-4" colSpan={TABLE_COLUMNS.length + 1}>
                   Tidak ada data.
                 </td>
               </tr>
             )}
             {list.data?.items.map((row) => (
-              <tr
-                key={row.id}
-                className={
-                  row.id === openCell ? 'bg-accent-soft' : 'hover:bg-canvas cursor-pointer'
-                }
-                onClick={() => setOpenCell(row.id)}
-              >
+              <tr key={row.id} className={row.id === openCell?.id ? 'bg-accent-soft' : undefined}>
                 <td className="px-3 py-2 whitespace-nowrap">{row.date}</td>
-                <td className="px-3 py-2 whitespace-nowrap">
-                  <button
-                    type="button"
-                    className="text-accent font-semibold"
-                    onClick={() => setOpenCell(row.id)}
-                  >
-                    {row.factory} · {row.cell}
-                  </button>
-                </td>
+                <td className="px-3 py-2 whitespace-nowrap">{row.factory}</td>
+                <td className="px-3 py-2 whitespace-nowrap">{row.cell}</td>
                 <td className="px-3 py-2">{row.nik}</td>
                 <td className="px-3 py-2">{row.rqc}</td>
                 <td className="px-3 py-2">{row.poNumber || '–'}</td>
@@ -340,6 +453,24 @@ export function ChecklistsPage() {
                   <Badge tone={row.sent ? 'ok' : 'neutral'}>
                     {row.sent ? 'Terkirim' : 'Draft'}
                   </Badge>
+                </td>
+                <td className="px-3 py-2 whitespace-nowrap">
+                  <div className="flex gap-1">
+                    <Button
+                      variant="outline"
+                      className="px-2"
+                      onClick={() => setOpenCell({ id: row.id, mode: 'view' })}
+                    >
+                      Lihat
+                    </Button>
+                    <Button
+                      variant="outline"
+                      className="px-2"
+                      onClick={() => setOpenCell({ id: row.id, mode: 'edit' })}
+                    >
+                      Edit
+                    </Button>
+                  </div>
                 </td>
               </tr>
             ))}

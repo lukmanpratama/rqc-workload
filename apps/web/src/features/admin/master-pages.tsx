@@ -28,7 +28,9 @@ export function PoMasterPage() {
         cellCode: row.cellCode,
         factoryCode: row.factoryCode,
       })}
-      describe={(row) => `PO ${row.poNumber} · ${row.article} · ${row.model}`}
+      describe={(row) =>
+        `PO ${row.poNumber} · ${row.article} · ${row.model} · ${row.destination} · ${row.cellCode} · ${row.factoryCode}`
+      }
       fields={[
         { name: 'poNumber', label: 'PO', required: true, maxLength: 30 },
         { name: 'article', label: 'Article', required: true, maxLength: 30 },
@@ -38,12 +40,22 @@ export function PoMasterPage() {
         { name: 'factoryCode', label: 'Factory (mis. F2)', maxLength: 10 },
       ]}
       columns={[
-        { header: 'PO', cell: (row) => row.poNumber },
-        { header: 'Article', cell: (row) => row.article },
-        { header: 'Model', cell: (row) => row.model },
-        { header: 'Destination', cell: (row) => row.destination },
-        { header: 'Cell', cell: (row) => row.cellCode },
-        { header: 'Factory', cell: (row) => row.factoryCode },
+        { header: 'PO', sortKey: 'poNumber', value: (row) => row.poNumber, cell: (row) => row.poNumber },
+        { header: 'Article', sortKey: 'article', value: (row) => row.article, cell: (row) => row.article },
+        { header: 'Model', sortKey: 'model', value: (row) => row.model, cell: (row) => row.model },
+        {
+          header: 'Destination',
+          sortKey: 'destination',
+          value: (row) => row.destination,
+          cell: (row) => row.destination,
+        },
+        { header: 'Cell', sortKey: 'cellCode', value: (row) => row.cellCode, cell: (row) => row.cellCode },
+        {
+          header: 'Factory',
+          sortKey: 'factoryCode',
+          value: (row) => row.factoryCode,
+          cell: (row) => row.factoryCode,
+        },
       ]}
     />
   );
@@ -68,10 +80,12 @@ export function DefectMasterPage() {
         { name: 'description', label: 'Deskripsi', type: 'textarea', maxLength: 1000, wide: true },
       ]}
       columns={[
-        { header: 'Area', cell: (row) => row.area },
-        { header: 'Defect Name', cell: (row) => row.name },
+        { header: 'Area', sortKey: 'area', value: (row) => row.area, cell: (row) => row.area },
+        { header: 'Defect Name', sortKey: 'name', value: (row) => row.name, cell: (row) => row.name },
         {
           header: 'Deskripsi',
+          sortKey: 'description',
+          value: (row) => row.description,
           cell: (row) => <span className="text-muted">{row.description}</span>,
         },
       ]}
@@ -107,7 +121,9 @@ export function PointMasterPage() {
         number: String(row.number),
         isActive: row.isActive,
       })}
-      describe={(row) => `${row.startTime} · ${row.area} · ${row.title}`}
+      describe={(row) =>
+        `${row.startTime} · ${row.endTime} · ${row.number} · ${row.area} · ${row.process} · ${row.title} · ${row.type} · ${row.isActive ? 'aktif' : 'nonaktif'}`
+      }
       fields={[
         {
           name: 'area',
@@ -133,13 +149,30 @@ export function PointMasterPage() {
         { name: 'isActive', label: 'Aktif (dipakai di checklist baru)', type: 'checkbox' },
       ]}
       columns={[
-        { header: 'Jam', cell: (row) => `${row.startTime}–${row.endTime}` },
-        { header: 'No', cell: (row) => row.number },
-        { header: 'Area', cell: (row) => row.area },
-        { header: 'Proses', cell: (row) => row.process || '–' },
-        { header: 'Point SOP', cell: (row) => <span className="block min-w-64">{row.title}</span> },
+        {
+          header: 'Jam',
+          sortKey: 'startTime',
+          value: (row) => row.startTime,
+          cell: (row) => `${row.startTime}–${row.endTime}`,
+        },
+        { header: 'No', sortKey: 'number', value: (row) => row.number, cell: (row) => row.number },
+        { header: 'Area', sortKey: 'area', value: (row) => row.area, cell: (row) => row.area },
+        {
+          header: 'Proses',
+          sortKey: 'process',
+          value: (row) => row.process,
+          cell: (row) => row.process || '–',
+        },
+        {
+          header: 'Point SOP',
+          sortKey: 'title',
+          value: (row) => row.title,
+          cell: (row) => <span className="block min-w-64">{row.title}</span>,
+        },
         {
           header: 'Tipe',
+          sortKey: 'type',
+          value: (row) => row.type,
           cell: (row) => (
             <Badge tone={row.type === 'VALIDATION' ? 'info' : 'neutral'}>
               {row.type === 'VALIDATION' ? 'Validasi' : 'Standar'}
@@ -148,6 +181,8 @@ export function PointMasterPage() {
         },
         {
           header: 'Status',
+          sortKey: 'isActive',
+          value: (row) => (row.isActive ? 'Aktif' : 'Nonaktif'),
           cell: (row) => (
             <Badge tone={row.isActive ? 'ok' : 'neutral'}>
               {row.isActive ? 'Aktif' : 'Nonaktif'}
@@ -179,7 +214,7 @@ export function UserMasterPage() {
         isActive: row.isActive,
         password: '',
       })}
-      describe={(row) => `${row.nik} · ${row.name}`}
+      describe={(row) => `${row.nik} · ${row.name} · ${row.role} · ${row.isActive ? 'Aktif' : 'Nonaktif'}`}
       deletable={false}
       fields={[
         { name: 'nik', label: 'NIK', required: true, maxLength: 20 },
@@ -206,11 +241,13 @@ export function UserMasterPage() {
         },
       ]}
       columns={[
-        { header: 'NIK', cell: (row) => row.nik },
-        { header: 'Nama', cell: (row) => row.name },
-        { header: 'Peran', cell: (row) => row.role },
+        { header: 'NIK', sortKey: 'nik', value: (row) => row.nik, cell: (row) => row.nik },
+        { header: 'Nama', sortKey: 'name', value: (row) => row.name, cell: (row) => row.name },
+        { header: 'Peran', sortKey: 'role', value: (row) => row.role, cell: (row) => row.role },
         {
           header: 'Status',
+          sortKey: 'isActive',
+          value: (row) => (row.isActive ? 'Aktif' : 'Nonaktif'),
           cell: (row) => (
             <Badge tone={row.isActive ? 'ok' : 'neutral'}>
               {row.isActive ? 'Aktif' : 'Nonaktif'}
