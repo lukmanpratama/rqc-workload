@@ -24,3 +24,18 @@ export const dashboardRowsQuerySchema = dashboardQuerySchema.extend({
 });
 
 export type DashboardRowsQuery = z.infer<typeof dashboardRowsQuerySchema>;
+
+export const dashboardChecklistsQuerySchema = dashboardQuerySchema.extend({
+  result: z.enum(['OK', 'NOT_OK']).optional(),
+  defect: z.string().trim().min(1).max(100).optional(),
+});
+
+export type DashboardChecklistsQuery = z.infer<typeof dashboardChecklistsQuerySchema>;
+
+export const dashboardChecklistItemsQuerySchema = dashboardChecklistsQuerySchema.extend({
+  area: z.string().trim().min(1).max(100),
+  process: z.string().trim().max(100),
+  title: z.string().trim().min(1).max(1000),
+});
+
+export type DashboardChecklistItemsQuery = z.infer<typeof dashboardChecklistItemsQuerySchema>;

@@ -1,6 +1,11 @@
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import type { AdminCellDetailDto, AdminCellRowDto, AdminItemDto } from '@rqc/shared';
-import type { AdminCellInput, AdminChecklistQuery, AdminItemInput } from '@rqc/validation';
+import type {
+  AdminCellInput,
+  AdminChecklistFacetQuery,
+  AdminChecklistQuery,
+  AdminItemInput,
+} from '@rqc/validation';
 import {
   and,
   asc,
@@ -15,6 +20,7 @@ import {
   lte,
   or,
   type SQL,
+  type SQLWrapper,
   sql,
 } from 'drizzle-orm';
 
@@ -37,8 +43,38 @@ import { toCsv } from './csv.js';
 
 const like = (q: string) => `%${q.replace(/[%_\\]/g, '')}%`;
 const cellLabel = (number: number) => `Cell ${String(number).padStart(2, '0')}`;
+const matchesAny = (column: SQLWrapper, values: string[] | undefined): SQL | undefined =>
+  values?.length ? or(...values.map((value) => sql`${column}::text = ${value}`)) : undefined;
 
-type Filters = Pick<AdminChecklistQuery, 'from' | 'to' | 'factory' | 'status' | 'q'>;
+type ColumnFilter = Pick<
+  AdminChecklistQuery,
+  | 'filterDate'
+  | 'filterFactory'
+  | 'filterCell'
+  | 'filterNik'
+  | 'filterRqc'
+  | 'filterPo'
+  | 'filterOk'
+  | 'filterNotOk'
+  | 'filterNa'
+  | 'filterPending'
+  | 'filterStatus'
+>;
+type Filters = Pick<AdminChecklistQuery, 'from' | 'to' | 'factory' | 'status' | 'q'> &
+  Partial<ColumnFilter>;
+const FACET_FILTER_KEYS: Record<AdminChecklistFacetQuery['field'], keyof ColumnFilter> = {
+  date: 'filterDate',
+  factory: 'filterFactory',
+  cell: 'filterCell',
+  nik: 'filterNik',
+  rqc: 'filterRqc',
+  po: 'filterPo',
+  ok: 'filterOk',
+  notOk: 'filterNotOk',
+  na: 'filterNa',
+  pending: 'filterPending',
+  status: 'filterStatus',
+};
 
 @Injectable()
 export class AdminChecklistsService {
@@ -61,6 +97,22 @@ export class AdminChecklistsService {
             ilike(dailyCellChecks.poNumber, like(filters.q)),
           )
         : undefined,
+      matchesAny(
+        sql<string>`${dailyChecklists.checklistDate}::text`,
+        filters.filterDate,
+      ),
+      matchesAny(factories.name, filters.filterFactory),
+      matchesAny(sql<string>`'Cell ' || lpad(${cells.number}::text, 2, '0')`, filters.filterCell),
+      matchesAny(users.nik, filters.filterNik),
+      matchesAny(users.name, filters.filterRqc),
+      matchesAny(
+        sql<string>`case when ${dailyCellChecks.poNumber} = '' then '–' else ${dailyCellChecks.poNumber} end`,
+        filters.filterPo,
+      ),
+      matchesAny(
+        sql<string>`case when ${dailyCellChecks.submittedAt} is null then 'Draft' else 'Terkirim' end`,
+        filters.filterStatus,
+      ),
     ];
     return and(...conditions);
   }
@@ -69,8 +121,25 @@ export class AdminChecklistsService {
     return sql<number>`count(*) filter (where ${checklistItems.result} = ${result})::int`;
   }
 
+  private aggregateFilter(query: AdminChecklistQuery): SQL | undefined {
+    const filterCounts = (expression: SQL, values: string[]) =>
+      values.length
+        ? or(...values.map((value) => sql`${expression}::text = ${value}`))
+        : undefined;
+    return and(
+      filterCounts(this.tally('OK'), query.filterOk),
+      filterCounts(this.tally('NOT_OK'), query.filterNotOk),
+      filterCounts(this.tally('NA'), query.filterNa),
+      filterCounts(
+        sql<number>`count(*) filter (where ${checklistItems.result} is null)::int`,
+        query.filterPending,
+      ),
+    );
+  }
+
   async list(query: AdminChecklistQuery): Promise<PaginatedResult<AdminCellRowDto>> {
     const where = this.where(query);
+    const aggregateFilter = this.aggregateFilter(query);
     const sortColumn = {
       date: dailyChecklists.checklistDate,
       factory: factories.name,
@@ -87,14 +156,19 @@ export class AdminChecklistsService {
     const primaryOrder =
       query.sortOrder === 'asc' ? asc(sortColumn) : desc(sortColumn);
 
-    const [total] = await this.db
-      .select({ value: count() })
+    const matchingCells = this.db
+      .select({ id: dailyCellChecks.id })
       .from(dailyCellChecks)
       .innerJoin(dailyChecklists, eq(dailyChecklists.id, dailyCellChecks.dailyChecklistId))
       .innerJoin(users, eq(users.id, dailyChecklists.userId))
       .innerJoin(cells, eq(cells.id, dailyCellChecks.cellId))
       .innerJoin(factories, eq(factories.id, cells.factoryId))
-      .where(where);
+      .leftJoin(checklistItems, eq(checklistItems.dailyCellCheckId, dailyCellChecks.id))
+      .where(where)
+      .groupBy(dailyCellChecks.id)
+      .having(aggregateFilter)
+      .as('matching_cells');
+    const [total] = await this.db.select({ value: count() }).from(matchingCells);
 
     const rows = await this.db
       .select({
@@ -127,6 +201,7 @@ export class AdminChecklistsService {
         users.nik,
         users.name,
       )
+      .having(aggregateFilter)
       .orderBy(primaryOrder, desc(dailyChecklists.checklistDate), asc(factories.name), asc(cells.number))
       .limit(query.limit)
       .offset((query.page - 1) * query.limit);
@@ -141,6 +216,79 @@ export class AdminChecklistsService {
       query.limit,
       total?.value ?? 0,
     );
+  }
+
+  async filterOptions(
+    query: AdminChecklistFacetQuery,
+  ): Promise<{ value: string; count: number }[]> {
+    const filterKey = FACET_FILTER_KEYS[query.field];
+    const facetQuery = { ...query };
+    facetQuery[filterKey] = [];
+    const status = sql<string>`case when ${dailyCellChecks.submittedAt} is null then 'Draft' else 'Terkirim' end`;
+    const po = sql<string>`case when ${dailyCellChecks.poNumber} = '' then '–' else ${dailyCellChecks.poNumber} end`;
+    const valueColumns: Record<AdminChecklistFacetQuery['field'], SQLWrapper> = {
+      date: dailyChecklists.checklistDate,
+      factory: factories.name,
+      cell: sql<string>`'Cell ' || lpad(${cells.number}::text, 2, '0')`,
+      nik: users.nik,
+      rqc: users.name,
+      po,
+      ok: this.tally('OK'),
+      notOk: this.tally('NOT_OK'),
+      na: this.tally('NA'),
+      pending: sql<number>`count(*) filter (where ${checklistItems.result} is null)::int`,
+      status,
+    };
+    const aggregateFacet = ['ok', 'notOk', 'na', 'pending'].includes(query.field);
+    const valueColumn = aggregateFacet
+      ? sql<string>`${valueColumns[query.field]}::text`
+      : sql<string>`${valueColumns[query.field]}`;
+    const needsAggregateRows =
+      aggregateFacet ||
+      Boolean(
+        facetQuery.filterOk.length ||
+          facetQuery.filterNotOk.length ||
+          facetQuery.filterNa.length ||
+          facetQuery.filterPending.length,
+      );
+    const baseQuery = this.db
+      .select({ value: valueColumn, count: count() })
+      .from(dailyCellChecks)
+      .innerJoin(dailyChecklists, eq(dailyChecklists.id, dailyCellChecks.dailyChecklistId))
+      .innerJoin(users, eq(users.id, dailyChecklists.userId))
+      .innerJoin(cells, eq(cells.id, dailyCellChecks.cellId))
+      .innerJoin(factories, eq(factories.id, cells.factoryId));
+
+    if (!needsAggregateRows) {
+      return baseQuery
+        .where(this.where(facetQuery))
+        .groupBy(valueColumn)
+        .orderBy(asc(valueColumn))
+        .limit(1_000);
+    }
+
+    const groupColumns = aggregateFacet
+      ? [dailyCellChecks.id]
+      : [dailyCellChecks.id, valueColumn];
+    const matchingCells = this.db
+      .select({ value: valueColumn })
+      .from(dailyCellChecks)
+      .innerJoin(dailyChecklists, eq(dailyChecklists.id, dailyCellChecks.dailyChecklistId))
+      .innerJoin(users, eq(users.id, dailyChecklists.userId))
+      .innerJoin(cells, eq(cells.id, dailyCellChecks.cellId))
+      .innerJoin(factories, eq(factories.id, cells.factoryId))
+      .leftJoin(checklistItems, eq(checklistItems.dailyCellCheckId, dailyCellChecks.id))
+      .where(this.where(facetQuery))
+      .groupBy(...groupColumns)
+      .having(this.aggregateFilter(facetQuery))
+      .as('matching_checklist_cells');
+
+    return this.db
+      .select({ value: matchingCells.value, count: count() })
+      .from(matchingCells)
+      .groupBy(matchingCells.value)
+      .orderBy(asc(matchingCells.value))
+      .limit(1_000);
   }
 
   async detail(cellCheckId: string): Promise<AdminCellDetailDto> {

@@ -2,16 +2,23 @@ import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type {
   DashboardAreaDto,
+  DashboardChecklistOccurrenceDto,
+  DashboardChecklistSummaryDto,
   DashboardChecklistRowDto,
   DashboardCounts,
   DashboardFindingDto,
   DashboardOverviewDto,
+  DashboardContributionDto,
   DashboardPointDto,
   DashboardProcessDetailDto,
   DashboardProcessDto,
-  DashboardRankDto,
 } from '@rqc/shared';
-import type { DashboardQuery, DashboardRowsQuery } from '@rqc/validation';
+import type {
+  DashboardChecklistItemsQuery,
+  DashboardChecklistsQuery,
+  DashboardQuery,
+  DashboardRowsQuery,
+} from '@rqc/validation';
 import {
   and,
   asc,
@@ -139,16 +146,11 @@ export class DashboardService {
     query: DashboardQuery,
     from: string,
     to: string,
-  ): Promise<{ factoryStats: DashboardRankDto[]; processDetails: DashboardProcessDetailDto[] }> {
+  ): Promise<{ processDetails: DashboardProcessDetailDto[] }> {
     const s = this.scoped(query, from, to);
     const ok = sql<number>`count(*) filter (where ${s.result} = 'OK')`.mapWith(Number);
     const notOk = sql<number>`count(*) filter (where ${s.result} = 'NOT_OK')`.mapWith(Number);
-    const [factoryRows, processRows, defectRows] = await Promise.all([
-      this.db
-        .select({ name: s.factory, detail: sql<string>`''`, ok, notOk })
-        .from(s)
-        .groupBy(s.factory)
-        .orderBy(asc(s.factory)),
+    const [processRows, defectRows] = await Promise.all([
       this.db
         .select({ area: s.area, process: s.process, ok, notOk })
         .from(s)
@@ -182,11 +184,6 @@ export class DashboardService {
     }
 
     return {
-      factoryStats: factoryRows.map((row) => ({
-        name: row.name,
-        detail: row.detail,
-        ...toCounts(row.ok, row.notOk),
-      })),
       processDetails: processRows.map((row) => {
         const process = row.process || NO_PROCESS;
         return {
@@ -196,6 +193,76 @@ export class DashboardService {
           defects: defectsByProcess.get(`${row.area}\u0000${process}`) ?? [],
         };
       }),
+    };
+  }
+
+  private inputScoped(query: DashboardQuery, from: string, to: string) {
+    return this.db
+      .select({
+        cellCheckId: dailyCellChecks.id,
+        factory: factories.name,
+        area: checklistItems.area,
+      })
+      .from(dailyCellChecks)
+      .innerJoin(dailyChecklists, eq(dailyChecklists.id, dailyCellChecks.dailyChecklistId))
+      .innerJoin(users, eq(users.id, dailyChecklists.userId))
+      .innerJoin(cells, eq(cells.id, dailyCellChecks.cellId))
+      .innerJoin(factories, eq(factories.id, cells.factoryId))
+      .innerJoin(checklistItems, eq(checklistItems.dailyCellCheckId, dailyCellChecks.id))
+      .where(
+        and(
+          isNotNull(dailyCellChecks.submittedAt),
+          gte(dailyChecklists.checklistDate, from),
+          lte(dailyChecklists.checklistDate, to),
+          query.factory ? eq(factories.name, query.factory) : undefined,
+          query.area ? eq(checklistItems.area, query.area) : undefined,
+          query.cell ? eq(cells.number, query.cell) : undefined,
+          query.rqc ? eq(users.nik, query.rqc) : undefined,
+        ),
+      )
+      .as('input_scoped');
+  }
+
+  private async contributions(
+    query: DashboardQuery,
+    from: string,
+    to: string,
+  ): Promise<{
+    factoryContributions: DashboardContributionDto[];
+    areaContributions: DashboardContributionDto[];
+  }> {
+    const input = this.inputScoped(query, from, to);
+    const [factoryRows, areaRows] = await Promise.all([
+      this.db
+        .select({
+          name: input.factory,
+          count: sql<number>`count(distinct ${input.cellCheckId})`.mapWith(Number),
+        })
+        .from(input)
+        .groupBy(input.factory)
+        .orderBy(asc(input.factory)),
+      this.db
+        .select({
+          name: input.area,
+          count: sql<number>`count(*)`.mapWith(Number),
+        })
+        .from(input)
+        .groupBy(input.area)
+        .orderBy(asc(input.area)),
+    ]);
+    const toContribution = (
+      rows: { name: string; count: number }[],
+    ): DashboardContributionDto[] => {
+      const total = rows.reduce((sum, row) => sum + row.count, 0);
+      return rows.map((row) => ({
+        ...row,
+        percentage: pct(row.count, total),
+      }));
+    };
+
+    return {
+      factoryContributions: toContribution(factoryRows),
+      areaContributions: toContribution(areaRows),
     };
   }
 
@@ -277,10 +344,11 @@ export class DashboardService {
       .from(factories)
       .orderBy(asc(factories.name));
 
-    const [cellOptions, rqcOptions, distributions] = await Promise.all([
+    const [cellOptions, rqcOptions, distributions, contributions] = await Promise.all([
       this.cellOptions(query, from, to),
       this.rqcOptions(query, from, to),
       this.distributions(query, from, to),
+      this.contributions(query, from, to),
     ]);
 
     return {
@@ -293,9 +361,170 @@ export class DashboardService {
       cellOptions,
       rqcOptions,
       ...distributions,
+      ...contributions,
       summary: toCounts(totalOk, totalNotOk),
       areas: areaList,
     };
+  }
+
+  async checklists(query: DashboardChecklistsQuery): Promise<DashboardChecklistSummaryDto[]> {
+    const { from, to } = this.range(query);
+    const defectItems = query.defect
+      ? this.db
+          .select({ id: checklistItems.id })
+          .from(checklistItems)
+          .innerJoin(validationFindings, eq(validationFindings.checklistItemId, checklistItems.id))
+          .where(eq(validationFindings.defectName, query.defect))
+      : undefined;
+    const where = and(
+      isNotNull(dailyCellChecks.submittedAt),
+      gte(dailyChecklists.checklistDate, from),
+      lte(dailyChecklists.checklistDate, to),
+      query.factory ? eq(factories.name, query.factory) : undefined,
+      query.area ? eq(checklistItems.area, query.area) : undefined,
+      query.cell ? eq(cells.number, query.cell) : undefined,
+      query.rqc ? eq(users.nik, query.rqc) : undefined,
+      defectItems ? inArray(checklistItems.id, defectItems) : undefined,
+    );
+    const tally = (result: 'OK' | 'NOT_OK' | 'NA') =>
+      sql<number>`count(*) filter (where ${checklistItems.result} = ${result})::int`;
+    const ok = tally('OK');
+    const notOk = tally('NOT_OK');
+    const na = tally('NA');
+    const pending = sql<number>`count(*) filter (where ${checklistItems.result} is null)::int`;
+    const total = sql<number>`count(*)::int`;
+    const rows = await this.db
+      .select({
+        area: checklistItems.area,
+        process: checklistItems.process,
+        title: checklistItems.title,
+        ok,
+        notOk,
+        na,
+        pending,
+        total,
+      })
+      .from(checklistItems)
+      .innerJoin(dailyCellChecks, eq(dailyCellChecks.id, checklistItems.dailyCellCheckId))
+      .innerJoin(dailyChecklists, eq(dailyChecklists.id, dailyCellChecks.dailyChecklistId))
+      .innerJoin(users, eq(users.id, dailyChecklists.userId))
+      .innerJoin(cells, eq(cells.id, dailyCellChecks.cellId))
+      .innerJoin(factories, eq(factories.id, cells.factoryId))
+      .where(where)
+      .groupBy(checklistItems.area, checklistItems.process, checklistItems.title)
+      .having(
+        query.result
+          ? sql`count(*) filter (where ${checklistItems.result} = ${query.result}) > 0`
+          : undefined,
+      )
+      .orderBy(asc(checklistItems.area), asc(checklistItems.process), asc(checklistItems.title));
+
+    return rows.map((row) => ({ ...row, process: row.process || NO_PROCESS }));
+  }
+
+  async checklistItems(
+    query: DashboardChecklistItemsQuery,
+  ): Promise<DashboardChecklistOccurrenceDto[]> {
+    const { from, to } = this.range(query);
+    const defectItems = query.defect
+      ? this.db
+          .select({ id: checklistItems.id })
+          .from(checklistItems)
+          .innerJoin(validationFindings, eq(validationFindings.checklistItemId, checklistItems.id))
+          .where(eq(validationFindings.defectName, query.defect))
+      : undefined;
+    const items = await this.db
+      .select({
+        id: checklistItems.id,
+        startTime: checklistItems.startTime,
+        endTime: checklistItems.endTime,
+        date: dailyChecklists.checklistDate,
+        factory: factories.name,
+        cell: cells.number,
+        nik: users.nik,
+        rqc: users.name,
+        result: checklistItems.result,
+        remarks: checklistItems.remarks,
+      })
+      .from(checklistItems)
+      .innerJoin(dailyCellChecks, eq(dailyCellChecks.id, checklistItems.dailyCellCheckId))
+      .innerJoin(dailyChecklists, eq(dailyChecklists.id, dailyCellChecks.dailyChecklistId))
+      .innerJoin(users, eq(users.id, dailyChecklists.userId))
+      .innerJoin(cells, eq(cells.id, dailyCellChecks.cellId))
+      .innerJoin(factories, eq(factories.id, cells.factoryId))
+      .where(
+        and(
+          isNotNull(dailyCellChecks.submittedAt),
+          gte(dailyChecklists.checklistDate, from),
+          lte(dailyChecklists.checklistDate, to),
+          query.factory ? eq(factories.name, query.factory) : undefined,
+          eq(checklistItems.area, query.area),
+          eq(checklistItems.process, query.process === NO_PROCESS ? '' : query.process),
+          eq(checklistItems.title, query.title),
+          query.cell ? eq(cells.number, query.cell) : undefined,
+          query.rqc ? eq(users.nik, query.rqc) : undefined,
+          query.result ? eq(checklistItems.result, query.result) : undefined,
+          defectItems ? inArray(checklistItems.id, defectItems) : undefined,
+        ),
+      )
+      .orderBy(
+        desc(dailyChecklists.checklistDate),
+        asc(factories.name),
+        asc(cells.number),
+        asc(checklistItems.startTime),
+      );
+    if (items.length === 0) return [];
+
+    const findings = await this.db
+      .select({
+        id: validationFindings.id,
+        itemId: validationFindings.checklistItemId,
+        name: validationFindings.defectName,
+        qty: validationFindings.qty,
+      })
+      .from(validationFindings)
+      .where(inArray(validationFindings.checklistItemId, items.map((item) => item.id)))
+      .orderBy(asc(validationFindings.createdAt));
+    const photos = findings.length
+      ? await this.db
+          .select({
+            id: defectPhotos.id,
+            findingId: defectPhotos.validationFindingId,
+          })
+          .from(defectPhotos)
+          .where(inArray(defectPhotos.validationFindingId, findings.map((finding) => finding.id)))
+          .orderBy(asc(defectPhotos.createdAt))
+      : [];
+    const photosByFinding = new Map<string, { id: string }[]>();
+    for (const photo of photos) {
+      const current = photosByFinding.get(photo.findingId) ?? [];
+      current.push({ id: photo.id });
+      photosByFinding.set(photo.findingId, current);
+    }
+    const findingsByItem = new Map<string, DashboardChecklistOccurrenceDto['defects']>();
+    for (const finding of findings) {
+      const current = findingsByItem.get(finding.itemId) ?? [];
+      current.push({
+        id: finding.id,
+        name: finding.name,
+        qty: finding.qty,
+        photos: photosByFinding.get(finding.id) ?? [],
+      });
+      findingsByItem.set(finding.itemId, current);
+    }
+
+    return items.map((item) => ({
+      id: item.id,
+      date: item.date,
+      time: `${item.startTime}–${item.endTime}`,
+      factory: item.factory,
+      cell: `Cell ${String(item.cell).padStart(2, '0')}`,
+      nik: item.nik,
+      rqc: item.rqc,
+      result: item.result as DashboardChecklistOccurrenceDto['result'],
+      remarks: item.remarks,
+      defects: findingsByItem.get(item.id) ?? [],
+    }));
   }
 
   /** Detail Checklist: siapa, kapan, dan di mana sebuah point bernilai OK / NOT OK. */

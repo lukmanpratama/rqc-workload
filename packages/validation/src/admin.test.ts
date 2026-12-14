@@ -33,6 +33,10 @@ describe('admin checklist query schema', () => {
     expect(adminChecklistQuerySchema.safeParse({ sortBy: 'notOk', sortOrder: 'asc' }).success).toBe(
       true,
     );
+    expect(adminChecklistQuerySchema.safeParse({ filterCell: 'Cell 02' }).success).toBe(true);
+    expect(
+      adminChecklistQuerySchema.parse({ filterCell: '["Cell 02","Cell 01"]' }).filterCell,
+    ).toEqual(['Cell 02', 'Cell 01']);
     expect(adminChecklistQuerySchema.safeParse({ sortBy: 'password' }).success).toBe(false);
   });
 });

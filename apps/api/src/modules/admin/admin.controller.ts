@@ -20,6 +20,8 @@ import { ApiTags } from '@nestjs/swagger';
 import {
   type AdminCellInput,
   adminCellSchema,
+  type AdminChecklistFacetQuery,
+  adminChecklistFacetQuerySchema,
   type AdminChecklistQuery,
   adminChecklistQuerySchema,
   adminExportQuerySchema,
@@ -94,6 +96,12 @@ export class AdminController {
     @Body(new ZodValidationPipe(userUpdateSchema)) body: UserUpdateInput,
   ) {
     return this.masters.userUpdate(id, actor.id, body);
+  }
+
+  @Delete('users/:id')
+  @ResponseMessage('User dihapus')
+  userRemove(@CurrentUser() actor: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.masters.userRemove(id, actor.id);
   }
 
   // ---------- Master PO ----------
@@ -218,6 +226,14 @@ export class AdminController {
   @Get('cells')
   cellList(@Query(new ZodValidationPipe(adminChecklistQuerySchema)) query: AdminChecklistQuery) {
     return this.checklists.list(query);
+  }
+
+  @Get('cells/facets')
+  cellFilterOptions(
+    @Query(new ZodValidationPipe(adminChecklistFacetQuerySchema))
+    query: AdminChecklistFacetQuery,
+  ) {
+    return this.checklists.filterOptions(query);
   }
 
   @Get('cells-export')

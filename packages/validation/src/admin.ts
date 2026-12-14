@@ -6,6 +6,22 @@ const required = (max: number, label: string) =>
   text(max).min(1, `${label} wajib diisi`);
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Format tanggal YYYY-MM-DD');
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Format jam HH:MM');
+const filterValues = (max: number) =>
+  z.preprocess(
+    (value) => {
+      if (value === undefined) return [];
+      if (Array.isArray(value)) return value;
+      if (typeof value !== 'string') return value;
+      try {
+        const parsed: unknown = JSON.parse(value);
+        if (Array.isArray(parsed)) return parsed;
+      } catch {
+        return [value];
+      }
+      return [value];
+    },
+    z.array(text(max)),
+  );
 
 export const adminListQuerySchema = z.object({
   q: text(100).default(''),
@@ -100,12 +116,40 @@ export const adminChecklistQuerySchema = adminListQuerySchema.extend({
   to: isoDate.optional(),
   factory: text(50).default(''),
   status: z.enum(['all', 'sent', 'draft']).default('all'),
+  filterDate: filterValues(10),
+  filterFactory: filterValues(50),
+  filterCell: filterValues(10),
+  filterNik: filterValues(30),
+  filterRqc: filterValues(100),
+  filterPo: filterValues(100),
+  filterOk: filterValues(10),
+  filterNotOk: filterValues(10),
+  filterNa: filterValues(10),
+  filterPending: filterValues(10),
+  filterStatus: filterValues(20),
   sortBy: z
     .enum(['date', 'factory', 'cell', 'nik', 'rqc', 'po', 'ok', 'notOk', 'na', 'pending', 'status'])
     .default('date'),
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
 });
 export type AdminChecklistQuery = z.infer<typeof adminChecklistQuerySchema>;
+
+export const adminChecklistFacetQuerySchema = adminChecklistQuerySchema.extend({
+  field: z.enum([
+    'date',
+    'factory',
+    'cell',
+    'nik',
+    'rqc',
+    'po',
+    'ok',
+    'notOk',
+    'na',
+    'pending',
+    'status',
+  ]),
+});
+export type AdminChecklistFacetQuery = z.infer<typeof adminChecklistFacetQuerySchema>;
 
 export const adminExportQuerySchema = adminChecklistQuerySchema.pick({
   from: true,

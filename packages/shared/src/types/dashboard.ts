@@ -23,10 +23,10 @@ export interface DashboardAreaDto extends DashboardCounts {
   processes: DashboardProcessDto[];
 }
 
-/** Satu baris peringkat. `name` adalah yang diperingkat, `detail` keterangan tambahan. */
-export interface DashboardRankDto extends DashboardCounts {
+export interface DashboardContributionDto {
   name: string;
-  detail: string;
+  count: number;
+  percentage: number;
 }
 
 export interface DashboardProcessDefectDto {
@@ -41,6 +41,35 @@ export interface DashboardProcessDetailDto extends DashboardCounts {
   defects: DashboardProcessDefectDto[];
 }
 
+export interface DashboardChecklistSummaryDto {
+  area: string;
+  process: string;
+  title: string;
+  ok: number;
+  notOk: number;
+  na: number;
+  pending: number;
+  total: number;
+}
+
+export interface DashboardChecklistOccurrenceDto {
+  id: string;
+  date: string;
+  time: string;
+  factory: string;
+  cell: string;
+  nik: string;
+  rqc: string;
+  result: 'OK' | 'NOT_OK' | 'NA' | null;
+  remarks: string;
+  defects: {
+    id: string;
+    name: string;
+    qty: number | null;
+    photos: { id: string }[];
+  }[];
+}
+
 export interface DashboardOverviewDto {
   from: string;
   to: string;
@@ -52,7 +81,8 @@ export interface DashboardOverviewDto {
   factories: string[];
   cellOptions: number[];
   rqcOptions: { nik: string; name: string }[];
-  factoryStats: DashboardRankDto[];
+  factoryContributions: DashboardContributionDto[];
+  areaContributions: DashboardContributionDto[];
   processDetails: DashboardProcessDetailDto[];
   summary: DashboardCounts;
   areas: DashboardAreaDto[];

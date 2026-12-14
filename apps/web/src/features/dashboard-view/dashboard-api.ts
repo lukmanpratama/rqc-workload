@@ -1,5 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
-import type { DashboardOverviewDto } from '@rqc/shared';
+import type {
+  DashboardChecklistOccurrenceDto,
+  DashboardChecklistSummaryDto,
+  DashboardOverviewDto,
+} from '@rqc/shared';
 
 import { apiRequest } from '@/lib/api-client';
 
@@ -30,5 +34,47 @@ export function useOverview(filters: DashboardFilters) {
         })
       ).data,
     placeholderData: (previous) => previous,
+  });
+}
+
+export function useDashboardChecklists(
+  filters: DashboardFilters,
+  result: 'OK' | 'NOT_OK' | undefined,
+  defect: string | undefined,
+) {
+  return useQuery({
+    queryKey: ['dashboard', 'checklists', filters, result, defect],
+    queryFn: async ({ signal }) =>
+      (
+        await apiRequest<DashboardChecklistSummaryDto[]>(
+          `/dashboard/checklists?${search({ ...filters, result: result ?? '', defect: defect ?? '' })}`,
+          { signal },
+        )
+      ).data,
+  });
+}
+
+export function useDashboardChecklistItems(
+  filters: DashboardFilters,
+  group: Pick<DashboardChecklistSummaryDto, 'area' | 'process' | 'title'>,
+  result: 'OK' | 'NOT_OK' | undefined,
+  defect: string | undefined,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: ['dashboard', 'checklist-items', filters, group, result, defect],
+    enabled,
+    queryFn: async ({ signal }) =>
+      (
+        await apiRequest<DashboardChecklistOccurrenceDto[]>(
+          `/dashboard/checklist-items?${search({
+            ...filters,
+            ...group,
+            result: result ?? '',
+            defect: defect ?? '',
+          })}`,
+          { signal },
+        )
+      ).data,
   });
 }

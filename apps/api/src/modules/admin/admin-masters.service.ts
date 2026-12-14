@@ -36,6 +36,7 @@ import {
   activities,
   activitySchedules,
   checklistItems,
+  dailyChecklists,
   defectMasters,
   poMasters,
   sessions,
@@ -225,6 +226,45 @@ export class AdminMastersService implements OnApplicationBootstrap {
         }),
       'NIK tersebut sudah terdaftar',
     );
+  }
+
+  async userRemove(id: string, actorId: string): Promise<{ deactivated: boolean }> {
+    if (id === actorId) {
+      throw new UnprocessableEntityException('Admin tidak dapat menghapus akunnya sendiri');
+    }
+
+    return this.db.transaction(async (tx) => {
+      const activeAdmins = await tx
+        .select({ id: users.id })
+        .from(users)
+        .where(and(eq(users.role, 'ADMIN'), eq(users.isActive, true)))
+        .orderBy(asc(users.id))
+        .for('update');
+      const [current] = await tx.select().from(users).where(eq(users.id, id)).for('update');
+      if (!current) throw new NotFoundException('User tidak ditemukan');
+      if (
+        current.role === 'ADMIN' &&
+        current.isActive &&
+        activeAdmins.length <= 1
+      ) {
+        throw new UnprocessableEntityException('Tidak dapat menghapus Admin aktif terakhir');
+      }
+
+      const [history] = await tx
+        .select({ id: dailyChecklists.id })
+        .from(dailyChecklists)
+        .where(eq(dailyChecklists.userId, id))
+        .limit(1);
+      await tx.delete(sessions).where(eq(sessions.userId, id));
+
+      if (history) {
+        await tx.update(users).set({ isActive: false }).where(eq(users.id, id));
+        return { deactivated: true };
+      }
+
+      await tx.delete(users).where(eq(users.id, id));
+      return { deactivated: false };
+    });
   }
 
   // ---------- PO ----------

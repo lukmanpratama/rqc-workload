@@ -199,7 +199,7 @@ export function UserMasterPage() {
     <MasterManager<UserMasterDto>
       title="Master User"
       path="users"
-      note="Password wajib diisi saat membuat akun. Saat mengubah akun, isi Password baru hanya jika ingin meresetnya. Akun yang dinonaktifkan tidak dapat masuk."
+      note="Password wajib diisi saat membuat akun. Saat mengubah akun, isi Password baru hanya jika ingin meresetnya. User yang memiliki riwayat checklist akan dinonaktifkan, bukan dihapus."
       blank={{
         nik: '',
         name: '',
@@ -215,7 +215,6 @@ export function UserMasterPage() {
         password: '',
       })}
       describe={(row) => `${row.nik} · ${row.name} · ${row.role} · ${row.isActive ? 'Aktif' : 'Nonaktif'}`}
-      deletable={false}
       fields={[
         { name: 'nik', label: 'NIK', required: true, maxLength: 20 },
         { name: 'name', label: 'Nama', required: true, maxLength: 200 },

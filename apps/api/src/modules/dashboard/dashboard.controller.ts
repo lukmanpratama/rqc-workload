@@ -1,7 +1,11 @@
 import { Controller, Get, Param, ParseUUIDPipe, Query, Res, StreamableFile } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import {
+  type DashboardChecklistsQuery,
+  type DashboardChecklistItemsQuery,
   type DashboardQuery,
+  dashboardChecklistItemsQuerySchema,
+  dashboardChecklistsQuerySchema,
   dashboardQuerySchema,
   type DashboardRowsQuery,
   dashboardRowsQuerySchema,
@@ -22,6 +26,21 @@ export class DashboardController {
   @Get('overview')
   overview(@Query(new ZodValidationPipe(dashboardQuerySchema)) query: DashboardQuery) {
     return this.dashboard.overview(query);
+  }
+
+  @Get('checklists')
+  checklists(
+    @Query(new ZodValidationPipe(dashboardChecklistsQuerySchema)) query: DashboardChecklistsQuery,
+  ) {
+    return this.dashboard.checklists(query);
+  }
+
+  @Get('checklist-items')
+  checklistItems(
+    @Query(new ZodValidationPipe(dashboardChecklistItemsQuerySchema))
+    query: DashboardChecklistItemsQuery,
+  ) {
+    return this.dashboard.checklistItems(query);
   }
 
   @Get('rows')

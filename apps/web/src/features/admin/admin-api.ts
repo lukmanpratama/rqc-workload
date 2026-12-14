@@ -29,6 +29,25 @@ export interface Page<T> {
   meta: PaginationMeta;
 }
 
+const FACET_PARAM_KEYS = new Set([
+  'from',
+  'to',
+  'factory',
+  'status',
+  'q',
+  'filterDate',
+  'filterFactory',
+  'filterCell',
+  'filterNik',
+  'filterRqc',
+  'filterPo',
+  'filterOk',
+  'filterNotOk',
+  'filterNa',
+  'filterPending',
+  'filterStatus',
+]);
+
 export function useAdminPage<T>(path: string, params: Params, enabled = true) {
   return useQuery({
     enabled,
@@ -37,6 +56,59 @@ export function useAdminPage<T>(path: string, params: Params, enabled = true) {
     queryFn: async ({ signal }): Promise<Page<T>> => {
       const response = await apiRequest<T[]>(`/admin/${path}?${queryString(params)}`, { signal });
       return { items: response.data, meta: response.meta! };
+    },
+  });
+}
+
+export function useAdminChecklistFacets(field: string | null, params: Params) {
+  const facetParams = Object.fromEntries(
+    Object.entries(params).filter(([key]) => FACET_PARAM_KEYS.has(key)),
+  );
+
+  return useQuery({
+    queryKey: ['admin', 'cells', 'facets', field, facetParams] as QueryKey,
+    enabled: field !== null,
+    staleTime: 30_000,
+    retry: false,
+    queryFn: async ({ signal }) =>
+      (
+        await apiRequest<{ value: string; count: number }[]>(
+          `/admin/cells/facets?${queryString({ ...facetParams, field: field ?? '' })}`,
+          { signal },
+        )
+      ).data,
+  });
+}
+
+export function useAdminAll<T>(path: string, paged = true) {
+  return useQuery({
+    queryKey: ['admin', path, 'all'] as QueryKey,
+    queryFn: async ({ signal }): Promise<T[]> => {
+      if (!paged) {
+        return (await apiRequest<T[]>(`/admin/${path}`, { signal })).data;
+      }
+
+      const limit = 100;
+      const firstPage = await apiRequest<T[]>(
+        `/admin/${path}?${queryString({ page: 1, limit })}`,
+        { signal },
+      );
+      const rows = [...firstPage.data];
+      const totalPages = firstPage.meta?.totalPages ?? 1;
+      const batchSize = 8;
+      for (let firstPageNumber = 2; firstPageNumber <= totalPages; firstPageNumber += batchSize) {
+        const pageNumbers = Array.from(
+          { length: Math.min(batchSize, totalPages - firstPageNumber + 1) },
+          (_, index) => firstPageNumber + index,
+        );
+        const responses = await Promise.all(
+          pageNumbers.map((page) =>
+            apiRequest<T[]>(`/admin/${path}?${queryString({ page, limit })}`, { signal }),
+          ),
+        );
+        for (const response of responses) rows.push(...response.data);
+      }
+      return rows;
     },
   });
 }
