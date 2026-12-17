@@ -4,6 +4,7 @@ export const CSRF_HEADER_VALUE = 'rqc-web';
 export const MAX_CELL_NUMBER = 99;
 export const MAX_FINDINGS_PER_ITEM = 20;
 export const MAX_PHOTOS_PER_FINDING = 5;
+export const MAX_PHOTOS_PER_ITEM = 5;
 
 export const PHOTO_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
 

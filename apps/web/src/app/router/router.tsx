@@ -18,6 +18,8 @@ import { DashboardViewPage } from '@/features/dashboard-view/dashboard-view-page
 import { HomePage } from '@/features/dashboard/home-page';
 import { ChecklistDetailPage } from '@/features/history/checklist-detail-page';
 import { HistoryPage } from '@/features/history/history-page';
+import { MdCalibrationPage } from '@/features/md-calibration/md-calibration-page';
+import { MdMachineImportPage } from '@/features/md-calibration/md-machine-import-page';
 import { WorkloadPage } from '@/features/workload/workload-page';
 
 export const router = createBrowserRouter([
@@ -37,6 +39,7 @@ export const router = createBrowserRouter([
           { path: 'defects', element: <DefectMasterPage /> },
           { path: 'points', element: <PointMasterPage /> },
           { path: 'users', element: <UserMasterPage /> },
+          { path: 'md-machines', element: <MdMachineImportPage /> },
         ],
       },
     ],
@@ -52,6 +55,11 @@ export const router = createBrowserRouter([
             path: 'workload',
             element: <WorkloadPage />,
             handle: { title: 'RQC Checklist', backTo: '/' },
+          },
+          {
+            path: 'md-calibration',
+            element: <MdCalibrationPage />,
+            handle: { title: 'MD Calibration', backTo: '/' },
           },
           {
             path: 'history',

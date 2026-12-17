@@ -30,6 +30,7 @@ Bentuk `data` ada di `packages/shared/src/types/workload.ts`, bentuk request di
   Karena itu tombol "Try it out" Swagger untuk POST/PATCH/DELETE ditolak.
 - Login gagal dibatasi 10 kali per NIK dan 100 kali per IP dalam 15 menit.
 - `/workload/*` hanya untuk role `RQC`, dan hanya data milik sendiri.
+- `/md-calibration/*` hanya untuk role `RQC`; sesi kalibrasi terikat mesin, user, dan tanggal.
 
 ## Endpoint
 
@@ -54,10 +55,33 @@ Bentuk `data` ada di `packages/shared/src/types/workload.ts`, bentuk request di
 | PATCH, DELETE | `/workload/findings/:id` | `{ defectName?, qty? }`; nama harus ada di master defect untuk area point |
 | POST | `/workload/findings/:id/photos` | multipart, field `photo`: JPG, PNG, WEBP |
 | GET, DELETE | `/workload/photos/:id` | Unduh atau hapus foto |
+| GET | `/md-calibration/machines/:code` | Cari mesin berdasarkan `qr_code` atau serial number; sertakan sesi hari ini bila ada |
+| POST | `/md-calibration/sessions` | `{ machineId }`; buat atau lanjutkan sesi hari ini |
+| GET | `/md-calibration/sessions/:id` | Jadwal dan hasil slot sesi milik user |
+| POST | `/md-calibration/slots/:id/start` | Mulai slot kalibrasi |
+| PATCH | `/md-calibration/slots/:id` | Kirim 5 hasil kalibrasi; remarks wajib jika ada FAIL/NOT OK |
+| POST | `/md-calibration/slots/:id/photos` | Foto opsional, multipart field `photo`: JPG, PNG, WEBP |
+| GET | `/md-calibration/photos/:id` | Unduh foto slot |
 
 Setiap perubahan checklist mengembalikan checklist terbaru. Setiap Cell dikirim sendiri;
 Cell yang sudah dikirim tidak bisa diubah atau dihapus (409). Checklist berstatus
 `SUBMITTED` setelah semua Cell-nya dikirim, dan kembali `DRAFT` bila Cell baru ditambahkan.
+
+## MD Calibration
+
+Slot harian dimulai pukul 07:00 dan berakhir pukul 17:00. Setiap slot memuat Acrylic,
+Ferrous, Ferrous & Acrylic, Non Ferrous, dan Conditional Machine. Slot yang sudah
+dikirim tidak dapat diubah.
+
+## Master Mesin MD (Admin)
+
+`GET /admin/md-machines` menyediakan daftar mesin dengan filter `q`, `page`, dan `limit`.
+`POST /admin/md-machines/import` menerima workbook `.xlsx` pada field `file`. Header
+baris pertama dapat menggunakan header workbook `TYPE`, `AREA CALIBRATION`,
+`FILE CERTIFICATION`, `IMAGE`, `SERIAL NUMB`, `BARCODE`, `BARCODE VIEW REPORT`,
+`FACTORY`, `CELL`, `BUILDING`, atau header snake_case yang sesuai. Serial number wajib;
+barcode/QR yang kosong memakai serial number. Baris tanpa serial dilewati dan dilaporkan.
+Import menambah mesin baru dan memperbarui mesin dengan serial number yang sama.
 
 ## Master User (Admin)
 

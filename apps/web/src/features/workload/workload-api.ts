@@ -34,6 +34,11 @@ export const workloadApi = {
   updateCell: (id: string, input: UpdateCellInput) => send('PATCH', `cells/${id}`, input),
   updateItem: (id: string, input: UpdateItemInput) => send('PATCH', `items/${id}`, input),
   addFinding: (itemId: string) => send('POST', `items/${itemId}/findings`),
+  addItemPhoto: (itemId: string, photo: File) => {
+    const form = new FormData();
+    form.set('photo', photo);
+    return send('POST', `items/${itemId}/photos`, form);
+  },
   updateFinding: (id: string, input: UpdateFindingInput) => send('PATCH', `findings/${id}`, input),
   removeFinding: (id: string) => send('DELETE', `findings/${id}`),
   addPhoto: (findingId: string, photo: File) => {
@@ -41,6 +46,7 @@ export const workloadApi = {
     form.set('photo', photo);
     return send('POST', `findings/${findingId}/photos`, form);
   },
+  removeItemPhoto: (id: string) => send('DELETE', `item-photos/${id}`),
   removePhoto: (id: string) => send('DELETE', `photos/${id}`),
   submitCell: (cellCheckId: string) => send('POST', `cells/${cellCheckId}/submit`),
 };

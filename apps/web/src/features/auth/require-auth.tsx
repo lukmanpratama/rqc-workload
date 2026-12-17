@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import type { UserRole } from '@rqc/shared';
 import { Navigate, Outlet } from 'react-router';
 
@@ -8,12 +9,12 @@ import { roleHome } from './role-home';
 import { useMe } from './use-auth';
 
 /** `role` membatasi cabang route; peran lain diarahkan ke halaman awalnya sendiri. */
-export function RequireAuth({ role }: { role?: UserRole }) {
+export function RequireAuth({ role, children }: { role?: UserRole; children?: ReactNode }) {
   const me = useMe();
 
   if (me.data) {
     if (role && me.data.role !== role) return <Navigate to={roleHome(me.data.role)} replace />;
-    return <Outlet />;
+    return children ?? <Outlet />;
   }
   if (me.data === null) return <Navigate to="/login" replace />;
 

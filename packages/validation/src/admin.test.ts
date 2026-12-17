@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   adminChecklistQuerySchema,
   adminListQuerySchema,
+  mdCalibrationSlotSchema,
   userCreateSchema,
   userUpdateSchema,
 } from './admin.js';
@@ -46,5 +47,32 @@ describe('master list query schema', () => {
     expect(adminListQuerySchema.parse({}).sortBy).toBe('');
     expect(adminListQuerySchema.safeParse({ sortBy: 'name', sortOrder: 'desc' }).success).toBe(true);
     expect(adminListQuerySchema.safeParse({ sortBy: 'password' }).success).toBe(false);
+  });
+});
+
+describe('MD calibration slot schema', () => {
+  const passing = {
+    acrylic: 'PASS',
+    ferrous: 'PASS',
+    ferrousAcrylic: 'PASS',
+    nonFerrous: 'PASS',
+    conditionalMachine: 'OK',
+  };
+
+  it('requires remarks only when Conditional Machine is NOT OK', () => {
+    expect(mdCalibrationSlotSchema.safeParse(passing).success).toBe(true);
+    expect(
+      mdCalibrationSlotSchema.safeParse({ ...passing, acrylic: 'FAIL' }).success,
+    ).toBe(true);
+    expect(
+      mdCalibrationSlotSchema.safeParse({ ...passing, conditionalMachine: 'NOT_OK' }).success,
+    ).toBe(false);
+    expect(
+      mdCalibrationSlotSchema.safeParse({
+        ...passing,
+        conditionalMachine: 'NOT_OK',
+        remarks: 'Metal detector tidak berfungsi',
+      }).success,
+    ).toBe(true);
   });
 });

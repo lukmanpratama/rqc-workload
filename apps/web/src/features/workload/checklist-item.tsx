@@ -7,6 +7,7 @@ import { errorMessage } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 
 import { DefectFindings } from './defect-findings';
+import { ChecklistItemPhotos } from './checklist-item-photos';
 import { useChecklistMutation, workloadApi } from './workload-api';
 
 const OPTIONS: { value: ActivityResult; label: string }[] = [
@@ -126,6 +127,10 @@ export function ChecklistItem({
           value={item.remarks}
           onSave={(remarks) => setRemarks.mutateAsync(remarks)}
         />
+      )}
+
+      {!isValidation && item.result === 'NOT_OK' && (
+        <ChecklistItemPhotos item={item} readOnly={readOnly} />
       )}
 
       {isValidation && item.result === 'NOT_OK' && (

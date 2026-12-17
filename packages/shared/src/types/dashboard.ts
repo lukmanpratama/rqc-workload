@@ -62,6 +62,7 @@ export interface DashboardChecklistOccurrenceDto {
   rqc: string;
   result: 'OK' | 'NOT_OK' | 'NA' | null;
   remarks: string;
+  photos: { id: string }[];
   defects: {
     id: string;
     name: string;
@@ -107,6 +108,7 @@ export interface DashboardFindingDto {
   title: string;
   result: 'OK' | 'NOT_OK' | 'NA' | null;
   remarks: string;
+  photos: { id: string }[];
   findings: {
     id: string;
     defectName: string;

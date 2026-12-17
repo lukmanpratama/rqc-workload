@@ -6,6 +6,7 @@ import { DRIZZLE, type Database, type DbExecutor } from '../../database/database
 import {
   cells,
   checklistItems,
+  checklistItemPhotos,
   dailyCellChecks,
   dailyChecklists,
   defectPhotos,
@@ -56,6 +57,12 @@ export class ChecklistReader {
       )
       .orderBy(asc(checklistItems.startTime), asc(checklistItems.number));
 
+    const itemPhotoRows = await db
+      .select()
+      .from(checklistItemPhotos)
+      .where(inArray(checklistItemPhotos.checklistItemId, itemRows.map((row) => row.id)))
+      .orderBy(asc(checklistItemPhotos.createdAt), asc(checklistItemPhotos.id));
+
     const findingRows = await db
       .select()
       .from(validationFindings)
@@ -79,6 +86,7 @@ export class ChecklistReader {
       .orderBy(asc(defectPhotos.createdAt), asc(defectPhotos.id));
 
     const photos = groupBy(photoRows, (row) => row.validationFindingId);
+    const itemPhotos = groupBy(itemPhotoRows, (row) => row.checklistItemId);
     const findings = groupBy(findingRows, (row) => row.checklistItemId);
     const items = groupBy(itemRows, (row) => row.dailyCellCheckId);
     const cellsByChecklist = groupBy(cellRows, (row) => row.check.dailyChecklistId);
@@ -109,6 +117,7 @@ export class ChecklistReader {
           detailResults: item.detailResults,
           result: item.result,
           remarks: item.remarks,
+          photos: (itemPhotos.get(item.id) ?? []).map((photo) => ({ id: photo.id })),
           findings: itemFindings,
           issues: itemIssues({ ...item, findings: itemFindings }),
         });

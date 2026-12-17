@@ -12,6 +12,7 @@ import {
   type DefectOptionDto,
   MAX_FINDINGS_PER_ITEM,
   MAX_PHOTOS_PER_FINDING,
+  MAX_PHOTOS_PER_ITEM,
   type ModelOptionDto,
   type PoOptionDto,
   poCellCode,
@@ -34,6 +35,7 @@ import {
   activitySchedules,
   cells,
   checklistItems,
+  checklistItemPhotos,
   dailyCellChecks,
   dailyChecklists,
   defectMasters,
@@ -244,6 +246,16 @@ export class WorkloadService {
     };
   }
 
+  private ofItemPhoto(photoId: string): Locate {
+    return async (tx) => {
+      const [row] = await tx
+        .select({ itemId: checklistItemPhotos.checklistItemId })
+        .from(checklistItemPhotos)
+        .where(eq(checklistItemPhotos.id, photoId));
+      return this.ofItem(found(row).itemId)(tx);
+    };
+  }
+
   /** Membuat checklist hari ini bila belum ada, lalu menambahkan Cell yang dipilih. */
   async addCells(userId: string, input: AddCellsInput): Promise<ChecklistDto> {
     const date = this.todayDate();
@@ -319,6 +331,15 @@ export class WorkloadService {
     return rows.map((row) => row.key);
   }
 
+  private async itemPhotoKeys(tx: Transaction, itemIds: string[]): Promise<string[]> {
+    if (itemIds.length === 0) return [];
+    const rows = await tx
+      .select({ key: checklistItemPhotos.storageKey })
+      .from(checklistItemPhotos)
+      .where(inArray(checklistItemPhotos.checklistItemId, itemIds));
+    return rows.map((row) => row.key);
+  }
+
   /** Menghapus satu Cell. Checklist tanpa Cell ikut dihapus (hasilnya null). */
   async removeCell(userId: string, cellCheckId: string): Promise<ChecklistDto | null> {
     const { checklistId, keys, empty } = await this.db.transaction(async (tx) => {
@@ -331,9 +352,17 @@ export class WorkloadService {
         .from(validationFindings)
         .innerJoin(checklistItems, eq(checklistItems.id, validationFindings.checklistItemId))
         .where(eq(checklistItems.dailyCellCheckId, cellCheckId));
-      const removedKeys = await this.photoKeys(
+      const itemRows = await tx
+        .select({ id: checklistItems.id })
+        .from(checklistItems)
+        .where(eq(checklistItems.dailyCellCheckId, cellCheckId));
+      const findingKeys = await this.photoKeys(
         tx,
         findingRows.map((row) => row.id),
+      );
+      const itemKeys = await this.itemPhotoKeys(
+        tx,
+        itemRows.map((row) => row.id),
       );
 
       await tx.delete(dailyCellChecks).where(eq(dailyCellChecks.id, cellCheckId));
@@ -346,7 +375,7 @@ export class WorkloadService {
       if (noCellsLeft) await tx.delete(dailyChecklists).where(eq(dailyChecklists.id, id));
       else await this.refreshStatus(tx, id);
 
-      return { checklistId: id, keys: removedKeys, empty: noCellsLeft };
+      return { checklistId: id, keys: [...findingKeys, ...itemKeys], empty: noCellsLeft };
     });
 
     await this.storage.remove(keys);
@@ -466,8 +495,13 @@ export class WorkloadService {
       .orderBy(asc(defectMasters.area), asc(defectMasters.name));
   }
 
-  updateItem(userId: string, itemId: string, input: UpdateItemInput): Promise<ChecklistDto> {
-    return this.mutate(userId, this.ofItem(itemId), async (tx) => {
+  async updateItem(
+    userId: string,
+    itemId: string,
+    input: UpdateItemInput,
+  ): Promise<ChecklistDto> {
+    let removedPhotoKeys: string[] = [];
+    const checklist = await this.mutate(userId, this.ofItem(itemId), async (tx) => {
       const [current] = await tx
         .select({
           type: checklistItems.type,
@@ -508,6 +542,14 @@ export class WorkloadService {
         })
         .where(eq(checklistItems.id, itemId));
 
+      if (result !== 'NOT_OK') {
+        const removedPhotos = await tx
+          .delete(checklistItemPhotos)
+          .where(eq(checklistItemPhotos.checklistItemId, itemId))
+          .returning({ key: checklistItemPhotos.storageKey });
+        removedPhotoKeys = removedPhotos.map((photo) => photo.key);
+      }
+
       // Form defect langsung tersedia begitu point validasi dinyatakan NOT OK.
       if ((input.result || input.detail) && requiresDefect(type, result)) {
         const [findingCount] = await tx
@@ -519,6 +561,8 @@ export class WorkloadService {
         }
       }
     });
+    await this.storage.remove(removedPhotoKeys);
+    return checklist;
   }
 
   private async assertDefectAllowed(tx: Transaction, itemId: string): Promise<void> {
@@ -605,6 +649,42 @@ export class WorkloadService {
     }
   }
 
+  async addItemPhoto(userId: string, itemId: string, data: Buffer): Promise<ChecklistDto> {
+    let savedKey: string | null = null;
+
+    try {
+      return await this.mutate(userId, this.ofItem(itemId), async (tx) => {
+        const [item] = await tx
+          .select({ result: checklistItems.result })
+          .from(checklistItems)
+          .where(eq(checklistItems.id, itemId));
+        if (found(item).result !== 'NOT_OK') {
+          throw new UnprocessableEntityException('Foto hanya untuk point NOT OK');
+        }
+
+        const existing = await tx
+          .select({ key: checklistItemPhotos.storageKey })
+          .from(checklistItemPhotos)
+          .where(eq(checklistItemPhotos.checklistItemId, itemId));
+        if (existing.length >= MAX_PHOTOS_PER_ITEM) {
+          throw new UnprocessableEntityException(`Maksimal ${MAX_PHOTOS_PER_ITEM} foto`);
+        }
+
+        const image = await this.storage.saveImage(data);
+        savedKey = image.key;
+        await tx.insert(checklistItemPhotos).values({
+          checklistItemId: itemId,
+          storageKey: image.key,
+          mimeType: image.mimeType,
+          sizeBytes: image.size,
+        });
+      });
+    } catch (error) {
+      if (savedKey) await this.storage.remove([savedKey]);
+      throw error;
+    }
+  }
+
   async removePhoto(userId: string, photoId: string): Promise<ChecklistDto> {
     let keys: string[] = [];
     const checklist = await this.mutate(userId, this.ofPhoto(photoId), async (tx) => {
@@ -619,7 +699,37 @@ export class WorkloadService {
     return checklist;
   }
 
+  async removeItemPhoto(userId: string, photoId: string): Promise<ChecklistDto> {
+    let keys: string[] = [];
+    const checklist = await this.mutate(userId, this.ofItemPhoto(photoId), async (tx) => {
+      const removed = await tx
+        .delete(checklistItemPhotos)
+        .where(eq(checklistItemPhotos.id, photoId))
+        .returning({ key: checklistItemPhotos.storageKey });
+      keys = removed.map((row) => row.key);
+    });
+
+    await this.storage.remove(keys);
+    return checklist;
+  }
+
   async openPhoto(userId: string, photoId: string) {
+    const [itemPhoto] = await this.db
+      .select({
+        key: checklistItemPhotos.storageKey,
+        mimeType: checklistItemPhotos.mimeType,
+      })
+      .from(checklistItemPhotos)
+      .innerJoin(checklistItems, eq(checklistItems.id, checklistItemPhotos.checklistItemId))
+      .innerJoin(dailyCellChecks, eq(dailyCellChecks.id, checklistItems.dailyCellCheckId))
+      .innerJoin(dailyChecklists, eq(dailyChecklists.id, dailyCellChecks.dailyChecklistId))
+      .where(
+        and(eq(checklistItemPhotos.id, photoId), eq(dailyChecklists.userId, userId)),
+      );
+    if (itemPhoto) {
+      return { stream: await this.storage.open(itemPhoto.key), mimeType: itemPhoto.mimeType };
+    }
+
     const [photo] = await this.db
       .select({ key: defectPhotos.storageKey, mimeType: defectPhotos.mimeType })
       .from(defectPhotos)
@@ -654,8 +764,19 @@ export class WorkloadService {
       const stale = items
         .filter((item) => !requiresDefect(item.type, item.result))
         .flatMap((item) => item.findings.map((finding) => finding.id));
-      keys = await this.photoKeys(tx, stale);
+      const staleItemIds = items
+        .filter((item) => item.result !== 'NOT_OK')
+        .map((item) => item.id);
+      keys = [
+        ...(await this.photoKeys(tx, stale)),
+        ...(await this.itemPhotoKeys(tx, staleItemIds)),
+      ];
       await tx.delete(validationFindings).where(inArray(validationFindings.id, stale));
+      if (staleItemIds.length > 0) {
+        await tx
+          .delete(checklistItemPhotos)
+          .where(inArray(checklistItemPhotos.checklistItemId, staleItemIds));
+      }
 
       await tx
         .update(dailyCellChecks)

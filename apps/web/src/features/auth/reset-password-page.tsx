@@ -23,7 +23,7 @@ export function ResetPasswordPage() {
     if (confirm !== password) return;
     reset.mutate(
       { nik: nik.trim(), name: name.trim(), password },
-      { onSuccess: () => navigate('/login', { replace: true, state: { passwordReset: true } }) },
+      { onSuccess: () => navigate('/login?passwordReset=1', { replace: true }) },
     );
   };
 

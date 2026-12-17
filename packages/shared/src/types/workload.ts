@@ -56,6 +56,7 @@ export interface ChecklistItemDto {
   /** Untuk point dengan sub-point, dihitung server dari `detailResults`. */
   result: ActivityResult | null;
   remarks: string;
+  photos: DefectPhotoDto[];
   findings: FindingDto[];
   /** Hal yang masih kurang menurut aturan server. Kosong berarti point lengkap. */
   issues: string[];

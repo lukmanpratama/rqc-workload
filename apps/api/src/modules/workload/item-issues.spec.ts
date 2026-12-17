@@ -25,13 +25,11 @@ describe('itemIssues', () => {
     expect(itemIssues(item({ result: 'NOT_OK', remarks: 'x' }))).toEqual([]);
   });
 
-  it('NOT OK pada point validasi wajib defect lengkap dengan foto, tanpa remarks', () => {
+  it('NOT OK pada point validasi wajib defect lengkap tanpa wajib foto atau remarks', () => {
     const base = { type: 'VALIDATION', result: 'NOT_OK' } as const;
 
     expect(itemIssues(item(base))).toEqual(['Tambahkan minimal satu Defect Finding']);
-    expect(itemIssues(item({ ...base, findings: [{ ...completeFinding, photos: [] }] }))).toEqual([
-      'Defect 1: lengkapi Foto',
-    ]);
+    expect(itemIssues(item({ ...base, findings: [{ ...completeFinding, photos: [] }] }))).toEqual([]);
     expect(itemIssues(item({ ...base, findings: [completeFinding] }))).toEqual([]);
   });
 });

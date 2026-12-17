@@ -179,3 +179,24 @@ export const adminCellSchema = z
     message: 'Tidak ada perubahan',
   });
 export type AdminCellInput = z.infer<typeof adminCellSchema>;
+
+export const mdCalibrationSessionSchema = z.object({
+  machineId: z.uuid(),
+});
+export type MdCalibrationSessionInput = z.infer<typeof mdCalibrationSessionSchema>;
+
+export const mdCalibrationSlotSchema = z
+  .object({
+    acrylic: z.enum(['PASS', 'FAIL']),
+    ferrous: z.enum(['PASS', 'FAIL']),
+    ferrousAcrylic: z.enum(['PASS', 'FAIL']),
+    nonFerrous: z.enum(['PASS', 'FAIL']),
+    conditionalMachine: z.enum(['OK', 'NOT_OK']),
+    remarks: text(1000).default(''),
+  })
+  .refine(
+    (value) =>
+      value.conditionalMachine !== 'NOT_OK' || value.remarks.trim().length > 0,
+    { message: 'Remarks wajib diisi jika Conditional Machine NOT OK', path: ['remarks'] },
+  );
+export type MdCalibrationSlotInput = z.infer<typeof mdCalibrationSlotSchema>;

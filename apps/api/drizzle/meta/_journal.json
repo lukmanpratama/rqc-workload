@@ -36,6 +36,27 @@
       "when": 1796806460434,
       "tag": "0004_process_column",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797303646343,
+      "tag": "0005_demonic_mastermind",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797406350472,
+      "tag": "0006_zippy_wasp",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797412333461,
+      "tag": "0007_md-machine-workbook-fields",
+      "breakpoints": true
     }
   ]
 }

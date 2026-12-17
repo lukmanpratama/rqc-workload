@@ -27,7 +27,6 @@ import {
   eq,
   gte,
   inArray,
-  isNotNull,
   lte,
   sql,
   type SQL,
@@ -38,6 +37,7 @@ import { DRIZZLE, type Database } from '../../database/database.provider.js';
 import {
   cells,
   checklistItems,
+  checklistItemPhotos,
   dailyCellChecks,
   dailyChecklists,
   defectPhotos,
@@ -59,8 +59,8 @@ export function toCounts(ok: number, notOk: number): DashboardCounts {
 }
 
 /**
- * Dashboard hanya menghitung point dari Cell yang sudah dikirim dan yang dinilai
- * OK atau NOT OK. NA tidak masuk perhitungan.
+ * Dashboard membaca isian yang sudah tersimpan dari semua Cell, termasuk yang
+ * belum dikirim. NA tidak masuk perhitungan.
  */
 @Injectable()
 export class DashboardService {
@@ -88,7 +88,6 @@ export class DashboardService {
 
   private filters(query: DashboardQuery, from: string, to: string): SQL[] {
     return [
-      isNotNull(dailyCellChecks.submittedAt),
       inArray(checklistItems.result, ['OK', 'NOT_OK']),
       gte(dailyChecklists.checklistDate, from),
       lte(dailyChecklists.checklistDate, to),
@@ -211,7 +210,6 @@ export class DashboardService {
       .innerJoin(checklistItems, eq(checklistItems.dailyCellCheckId, dailyCellChecks.id))
       .where(
         and(
-          isNotNull(dailyCellChecks.submittedAt),
           gte(dailyChecklists.checklistDate, from),
           lte(dailyChecklists.checklistDate, to),
           query.factory ? eq(factories.name, query.factory) : undefined,
@@ -377,7 +375,6 @@ export class DashboardService {
           .where(eq(validationFindings.defectName, query.defect))
       : undefined;
     const where = and(
-      isNotNull(dailyCellChecks.submittedAt),
       gte(dailyChecklists.checklistDate, from),
       lte(dailyChecklists.checklistDate, to),
       query.factory ? eq(factories.name, query.factory) : undefined,
@@ -454,7 +451,6 @@ export class DashboardService {
       .innerJoin(factories, eq(factories.id, cells.factoryId))
       .where(
         and(
-          isNotNull(dailyCellChecks.submittedAt),
           gte(dailyChecklists.checklistDate, from),
           lte(dailyChecklists.checklistDate, to),
           query.factory ? eq(factories.name, query.factory) : undefined,
@@ -501,6 +497,20 @@ export class DashboardService {
       current.push({ id: photo.id });
       photosByFinding.set(photo.findingId, current);
     }
+    const itemPhotos = await this.db
+      .select({
+        id: checklistItemPhotos.id,
+        itemId: checklistItemPhotos.checklistItemId,
+      })
+      .from(checklistItemPhotos)
+      .where(inArray(checklistItemPhotos.checklistItemId, items.map((item) => item.id)))
+      .orderBy(asc(checklistItemPhotos.createdAt));
+    const photosByItem = new Map<string, { id: string }[]>();
+    for (const photo of itemPhotos) {
+      const current = photosByItem.get(photo.itemId) ?? [];
+      current.push({ id: photo.id });
+      photosByItem.set(photo.itemId, current);
+    }
     const findingsByItem = new Map<string, DashboardChecklistOccurrenceDto['defects']>();
     for (const finding of findings) {
       const current = findingsByItem.get(finding.itemId) ?? [];
@@ -523,6 +533,7 @@ export class DashboardService {
       rqc: item.rqc,
       result: item.result as DashboardChecklistOccurrenceDto['result'],
       remarks: item.remarks,
+      photos: photosByItem.get(item.id) ?? [],
       defects: findingsByItem.get(item.id) ?? [],
     }));
   }
@@ -586,13 +597,10 @@ export class DashboardService {
         title: checklistItems.title,
         result: checklistItems.result,
         remarks: checklistItems.remarks,
-        submittedAt: dailyCellChecks.submittedAt,
       })
       .from(checklistItems)
-      .innerJoin(dailyCellChecks, eq(dailyCellChecks.id, checklistItems.dailyCellCheckId))
       .where(eq(checklistItems.id, itemId));
-    // Cell yang belum dikirim belum final dan tidak ditampilkan.
-    if (!item?.submittedAt) throw new NotFoundException('Point tidak ditemukan');
+    if (!item) throw new NotFoundException('Point tidak ditemukan');
 
     const findings = await this.db
       .select()
@@ -611,6 +619,11 @@ export class DashboardService {
           )
           .orderBy(asc(defectPhotos.createdAt))
       : [];
+    const itemPhotos = await this.db
+      .select({ id: checklistItemPhotos.id })
+      .from(checklistItemPhotos)
+      .where(eq(checklistItemPhotos.checklistItemId, itemId))
+      .orderBy(asc(checklistItemPhotos.createdAt));
 
     return {
       itemId: item.id,
@@ -619,6 +632,7 @@ export class DashboardService {
       title: item.title,
       result: item.result,
       remarks: item.remarks,
+      photos: itemPhotos.map(({ id }) => ({ id })),
       findings: findings.map((finding) => ({
         id: finding.id,
         defectName: finding.defectName,
@@ -629,18 +643,30 @@ export class DashboardService {
   }
 
   async openPhoto(photoId: string) {
+    const [itemPhoto] = await this.db
+      .select({
+        storageKey: checklistItemPhotos.storageKey,
+        mimeType: checklistItemPhotos.mimeType,
+      })
+      .from(checklistItemPhotos)
+      .where(eq(checklistItemPhotos.id, photoId));
+    if (itemPhoto) {
+      return {
+        stream: await this.storage.open(itemPhoto.storageKey),
+        mimeType: itemPhoto.mimeType,
+      };
+    }
+
     const [photo] = await this.db
       .select({
         storageKey: defectPhotos.storageKey,
         mimeType: defectPhotos.mimeType,
-        submittedAt: dailyCellChecks.submittedAt,
       })
       .from(defectPhotos)
       .innerJoin(validationFindings, eq(validationFindings.id, defectPhotos.validationFindingId))
       .innerJoin(checklistItems, eq(checklistItems.id, validationFindings.checklistItemId))
-      .innerJoin(dailyCellChecks, eq(dailyCellChecks.id, checklistItems.dailyCellCheckId))
       .where(eq(defectPhotos.id, photoId));
-    if (!photo?.submittedAt) throw new NotFoundException('Foto tidak ditemukan');
+    if (!photo) throw new NotFoundException('Foto tidak ditemukan');
 
     return { stream: await this.storage.open(photo.storageKey), mimeType: photo.mimeType };
   }

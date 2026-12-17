@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { ChevronRightIcon, ClipboardCheckIcon } from '@/components/ui/icons';
+import { ChevronRightIcon, ClipboardCheckIcon, QrCodeIcon } from '@/components/ui/icons';
 import { useMe } from '@/features/auth/use-auth';
 import { countComplete, formatDate, formatTime, itemsOf } from '@/features/workload/format';
 import { QueryState } from '@/features/workload/query-state';
@@ -115,6 +115,19 @@ export function HomePage() {
               <span className="mr-auto">
                 <span className="block font-bold">RQC Checklist</span>
                 <span className="text-muted block text-sm">Daily Checklist RQC</span>
+              </span>
+              <ChevronRightIcon className="text-accent" />
+            </Link>
+            <Link
+              to="/md-calibration"
+              className="border-accent/25 bg-accent-soft mt-2 flex items-center gap-3 rounded-xl border p-3"
+            >
+              <span className="bg-accent text-accent-ink flex size-11 items-center justify-center rounded-lg">
+                <QrCodeIcon />
+              </span>
+              <span className="mr-auto">
+                <span className="block font-bold">MD Calibration</span>
+                <span className="text-muted block text-sm">Scan QR dan isi checklist kalibrasi</span>
               </span>
               <ChevronRightIcon className="text-accent" />
             </Link>

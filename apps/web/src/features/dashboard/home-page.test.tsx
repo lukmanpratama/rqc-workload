@@ -43,6 +43,12 @@ describe('HomePage', () => {
     expect(screen.getByText('Belum dimulai')).toBeTruthy();
   });
 
+  it('menampilkan MD Calibration pada Report Menu untuk RQC', async () => {
+    renderAs('RQC');
+
+    expect(await screen.findByRole('link', { name: /MD Calibration/ })).toBeTruthy();
+  });
+
   it('tidak meminta data workload untuk akun SPV', () => {
     const fetchMock = renderAs('SPV');
 

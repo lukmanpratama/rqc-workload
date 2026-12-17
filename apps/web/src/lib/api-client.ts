@@ -1,6 +1,8 @@
 import { type ApiFailure, type ApiSuccess, CSRF_HEADER_VALUE, type ErrorCode } from '@rqc/shared';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
+const nextApiBaseUrl =
+  typeof process !== 'undefined' ? process.env.NEXT_PUBLIC_API_BASE_URL : undefined;
+const API_BASE_URL = nextApiBaseUrl ?? import.meta.env.VITE_API_BASE_URL;
 const DEFAULT_TIMEOUT_MS = 15_000;
 
 /** URL untuk elemen yang dimuat browser sendiri, misalnya <img>. */
@@ -69,7 +71,7 @@ export async function apiRequest<T>(
   options: ApiRequestOptions = {},
 ): Promise<ApiSuccess<T>> {
   if (!API_BASE_URL) {
-    throw new Error('VITE_API_BASE_URL belum diisi. Lihat apps/web/.env.example.');
+    throw new Error('API base URL belum diisi. Atur VITE_API_BASE_URL atau NEXT_PUBLIC_API_BASE_URL.');
   }
 
   const { timeoutMs = DEFAULT_TIMEOUT_MS, signal, headers, ...init } = options;

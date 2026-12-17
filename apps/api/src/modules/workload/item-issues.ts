@@ -59,7 +59,6 @@ export function itemIssues(item: IssueInput): string[] {
       const missing = [
         !finding.defectName.trim() && 'Defect Name',
         !finding.qty && 'Qty',
-        finding.photos.length === 0 && 'Foto',
       ].filter(Boolean);
 
       if (missing.length > 0) issues.push(`Defect ${index + 1}: lengkapi ${missing.join(', ')}`);

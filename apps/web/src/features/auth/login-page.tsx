@@ -16,7 +16,9 @@ export function LoginPage() {
   const location = useLocation();
   const [nik, setNik] = useState('');
   const [password, setPassword] = useState('');
-  const passwordReset = (location.state as { passwordReset?: boolean } | null)?.passwordReset;
+  const passwordReset =
+    new URLSearchParams(location.search).get('passwordReset') === '1' ||
+    (location.state as { passwordReset?: boolean } | null)?.passwordReset;
 
   if (me.data) return <Navigate to={roleHome(me.data.role)} replace />;
 

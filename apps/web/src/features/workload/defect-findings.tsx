@@ -60,7 +60,7 @@ function FindingForm({
 
       <div>
         <p className="mb-1 text-sm font-medium">
-          Defect Photo{!readOnly && <span className="text-fail"> *</span>}
+          Defect Photo
         </p>
         <ul className="flex flex-wrap gap-3">
           {finding.photos.map((photo, index) => (

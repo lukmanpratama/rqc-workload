@@ -19,6 +19,7 @@ function renderItem(
     type,
     result,
     remarks: '',
+    photos: [],
     findings: [{ id: 'f-1', defectName: '', qty: null, photos: [] }],
     issues: [],
   };
@@ -59,6 +60,7 @@ describe('ChecklistItem', () => {
     renderItem('VALIDATION', 'NOT_OK');
 
     expect(screen.getByText('Defect Finding')).toBeTruthy();
+    expect(screen.getByText('Defect Photo').textContent).toBe('Defect Photo');
     expect(screen.getByLabelText('Upload Photo')).toBeTruthy();
     expect(screen.getByRole('combobox', { name: /Defect Name/ })).toBeTruthy();
     expect(screen.queryByLabelText(/Remarks/)).toBeNull();
@@ -75,6 +77,8 @@ describe('ChecklistItem', () => {
     renderItem('STANDARD', 'NOT_OK');
 
     expect(screen.getByLabelText(/^Remarks/).closest('div')?.textContent).toContain('*');
+    expect(screen.getByText('Foto checklist (opsional)')).toBeTruthy();
+    expect(screen.getByLabelText('Upload Foto')).toBeTruthy();
     expect(screen.queryByText('Defect Finding')).toBeNull();
   });
 
@@ -87,5 +91,6 @@ describe('ChecklistItem', () => {
 
     expect(screen.queryByLabelText(/Remarks/)).toBeNull();
     expect(screen.queryByText('Defect Finding')).toBeNull();
+    expect(screen.queryByText('Foto checklist (opsional)')).toBeNull();
   });
 });

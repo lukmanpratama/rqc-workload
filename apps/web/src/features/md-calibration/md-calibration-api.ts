@@ -1,0 +1,33 @@
+import type { MdCalibrationSessionDto, MdMachineLookupDto } from '@rqc/shared';
+import type { MdCalibrationSlotInput } from '@rqc/validation';
+
+import { apiRequest } from '@/lib/api-client';
+
+async function send<T>(method: string, path: string, body?: object | FormData): Promise<T> {
+  const response = await apiRequest<T>(`/md-calibration/${path}`, {
+    method,
+    body: body instanceof FormData ? body : body && JSON.stringify(body),
+    timeoutMs: body instanceof FormData ? 60_000 : undefined,
+  });
+  return response.data;
+}
+
+export const mdCalibrationApi = {
+  lookup: async (code: string) =>
+    (
+      await apiRequest<MdMachineLookupDto>(
+        `/md-calibration/machines/${encodeURIComponent(code)}`,
+      )
+    ).data,
+  createSession: (machineId: string) =>
+    send<MdCalibrationSessionDto>('POST', 'sessions', { machineId }),
+  startSlot: (slotId: string) =>
+    send<MdCalibrationSessionDto>('POST', `slots/${slotId}/start`),
+  submitSlot: (slotId: string, input: MdCalibrationSlotInput) =>
+    send<MdCalibrationSessionDto>('PATCH', `slots/${slotId}`, input),
+  addPhoto: (slotId: string, photo: File) => {
+    const form = new FormData();
+    form.set('photo', photo);
+    return send<MdCalibrationSessionDto>('POST', `slots/${slotId}/photos`, form);
+  },
+};

@@ -130,6 +130,17 @@ export class WorkloadController {
     return this.workload.updateItem(user.id, id, body);
   }
 
+  @Post('items/:id/photos')
+  @UseInterceptors(FileInterceptor('photo'))
+  addItemPhoto(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @UploadedFile() photo: UploadedPhoto | undefined,
+  ) {
+    if (!photo) throw new BadRequestException('Foto wajib dilampirkan');
+    return this.workload.addItemPhoto(user.id, id, photo.buffer);
+  }
+
   @Post('items/:id/findings')
   addFinding(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.workload.addFinding(user.id, id);
@@ -178,5 +189,10 @@ export class WorkloadController {
   @Delete('photos/:id')
   removePhoto(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.workload.removePhoto(user.id, id);
+  }
+
+  @Delete('item-photos/:id')
+  removeItemPhoto(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.workload.removeItemPhoto(user.id, id);
   }
 }

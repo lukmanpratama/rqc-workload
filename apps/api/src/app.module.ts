@@ -10,6 +10,7 @@ import { HealthModule } from './health/health.module.js';
 import { AdminModule } from './modules/admin/admin.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { DashboardModule } from './modules/dashboard/dashboard.module.js';
+import { MdCalibrationModule } from './modules/md-calibration/md-calibration.module.js';
 import { WorkloadModule } from './modules/workload/workload.module.js';
 
 @Module({
@@ -20,6 +21,7 @@ import { WorkloadModule } from './modules/workload/workload.module.js';
     AuthModule,
     WorkloadModule,
     DashboardModule,
+    MdCalibrationModule,
     AdminModule,
   ],
   providers: [

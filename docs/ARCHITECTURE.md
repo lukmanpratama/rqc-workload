@@ -1,13 +1,21 @@
 # Arsitektur
 
-Modular monolith dalam Turborepo: `apps/web` dan `apps/api` terpisah, satu API NestJS
-dengan modul domain per folder.
+Modular monolith dalam Turborepo: `apps/web` (Vite lama), `apps/web-next` (Next.js App
+Router preview), dan `apps/api` terpisah, satu API NestJS dengan modul domain per folder.
 
 ```text
-Browser (apps/web) --REST /api/v1, cookie--> apps/api --Drizzle--> PostgreSQL
+Browser (apps/web atau apps/web-next) --REST /api/v1, cookie--> apps/api --Drizzle--> PostgreSQL
                                                     \--> file storage lokal (foto defect)
 packages/shared, packages/validation dipakai web dan API
 ```
+
+`apps/web-next` memetakan route Inline Inspection ke App Router dan menggunakan kembali
+fitur React yang ada di `apps/web/src`. Adapter `react-router` meneruskan navigasi ke
+Next.js selama masa port. Vite tetap menjadi frontend utama sampai route dan alur
+pengguna lolos uji kesetaraan; kedua frontend memakai API dan database yang sama.
+Untuk uji container, profile Compose `next` membangun Next.js standalone pada port
+localhost 3000. Route proxy Vite tetap tidak berubah; profile `app` dan `next` dapat
+diaktifkan bersama untuk perbandingan.
 
 ## Aturan batas
 
@@ -40,7 +48,7 @@ Folder modul lain berisi `.gitkeep` dan diisi saat dikerjakan.
 | Schema Drizzle hanya di `apps/api/src/database/schema` | Hanya API yang mengakses database; `packages/database` akan menduplikasi |
 | TypeScript 6.0, bukan 7.0 | `typescript-eslint` dan `@nestjs/swagger` belum mendukung 7 |
 | API dan shared packages ESM | NestJS 12 ESM |
-| Manifest PWA dibuat dari `vite.config.ts` | Satu sumber; tidak ada `public/manifest.webmanifest` manual |
+| PWA Vite menggunakan `vite-plugin-pwa`; Next preview menyediakan manifest dan service worker sendiri | Kedua frontend berjalan paralel selama migrasi |
 | Test API memakai Vitest + SWC | Menghasilkan metadata decorator |
 | React Hook Form, ECharts, IndexedDB belum dipasang | Ditambahkan saat dipakai |
 

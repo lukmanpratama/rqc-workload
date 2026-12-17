@@ -190,6 +190,121 @@ export const checklistItems = pgTable(
   ],
 );
 
+export const checklistItemPhotos = pgTable(
+  'checklist_item_photos',
+  {
+    id: id(),
+    checklistItemId: uuid('checklist_item_id')
+      .notNull()
+      .references(() => checklistItems.id, { onDelete: 'cascade' }),
+    storageKey: varchar('storage_key', { length: 200 }).notNull().unique(),
+    mimeType: varchar('mime_type', { length: 50 }).notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [index('checklist_item_photos_item_idx').on(table.checklistItemId)],
+);
+
+export const mdBuildings = pgTable('md_buildings', {
+  id: id(),
+  name: varchar({ length: 100 }).notNull().unique(),
+});
+
+export const mdCells = pgTable('md_cells', {
+  id: id(),
+  name: varchar({ length: 100 }).notNull().unique(),
+});
+
+export const mdAreas = pgTable('md_areas', {
+  id: id(),
+  name: varchar({ length: 100 }).notNull().unique(),
+});
+
+export const mdMachines = pgTable(
+  'md_machines',
+  {
+    id: id(),
+    serialNumber: varchar('serial_number', { length: 100 }).notNull().unique(),
+    qrCode: varchar('qr_code', { length: 255 }).notNull().unique(),
+    typeMesin: varchar('type_mesin', { length: 100 }),
+    areaCalibration: varchar('area_calibration', { length: 100 }),
+    fileCertification: text('file_certification'),
+    image: text(),
+    barcode: varchar({ length: 255 }),
+    barcodeViewReport: text('barcode_view_report'),
+    buildingId: uuid('building_id')
+      .references(() => mdBuildings.id),
+    cellId: uuid('cell_id')
+      .references(() => mdCells.id),
+    areaId: uuid('area_id')
+      .references(() => mdAreas.id),
+    building: varchar({ length: 100 }),
+  },
+  (table) => [index('md_machines_serial_number_idx').on(table.serialNumber)],
+);
+
+export const mdCalibrationSessions = pgTable(
+  'md_calibration_sessions',
+  {
+    id: id(),
+    machineId: uuid('machine_id')
+      .notNull()
+      .references(() => mdMachines.id),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id),
+    calibrationDate: date('calibration_date', { mode: 'string' }).notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    unique('md_calibration_sessions_machine_user_date_uq').on(
+      table.machineId,
+      table.userId,
+      table.calibrationDate,
+    ),
+  ],
+);
+
+export const mdCalibrationSlots = pgTable(
+  'md_calibration_slots',
+  {
+    id: id(),
+    sessionId: uuid('session_id')
+      .notNull()
+      .references(() => mdCalibrationSessions.id, { onDelete: 'cascade' }),
+    number: integer().notNull(),
+    startTime: varchar('start_time', { length: 5 }).notNull(),
+    endTime: varchar('end_time', { length: 5 }).notNull(),
+    startedAt: timestamp('started_at', { withTimezone: true }),
+    submittedAt: timestamp('submitted_at', { withTimezone: true }),
+    acrylic: varchar({ length: 10 }),
+    ferrous: varchar({ length: 10 }),
+    ferrousAcrylic: varchar('ferrous_acrylic', { length: 10 }),
+    nonFerrous: varchar('non_ferrous', { length: 10 }),
+    conditionalMachine: varchar('conditional_machine', { length: 10 }),
+    remarks: text().notNull().default(''),
+  },
+  (table) => [
+    unique('md_calibration_slots_session_number_uq').on(table.sessionId, table.number),
+    index('md_calibration_slots_session_idx').on(table.sessionId),
+  ],
+);
+
+export const mdCalibrationSlotPhotos = pgTable(
+  'md_calibration_slot_photos',
+  {
+    id: id(),
+    slotId: uuid('slot_id')
+      .notNull()
+      .references(() => mdCalibrationSlots.id, { onDelete: 'cascade' }),
+    storageKey: varchar('storage_key', { length: 200 }).notNull().unique(),
+    mimeType: varchar('mime_type', { length: 50 }).notNull(),
+    sizeBytes: integer('size_bytes').notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [index('md_calibration_slot_photos_slot_idx').on(table.slotId)],
+);
+
 export const validationFindings = pgTable(
   'validation_findings',
   {

@@ -315,6 +315,25 @@ function ChecklistOccurrenceRow({ item }: { item: DashboardChecklistOccurrenceDt
       </div>
       {item.result === 'NOT_OK' && (
         <div className="bg-fail-soft mt-2 rounded-lg p-2">
+          {item.photos.length > 0 && (
+            <ul aria-label="Foto checklist" className="mb-2 flex flex-wrap gap-2">
+              {item.photos.map((photo, index) => (
+                <li key={photo.id}>
+                  <a
+                    href={apiUrl(`/dashboard/photos/${photo.id}`)}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    <img
+                      src={apiUrl(`/dashboard/photos/${photo.id}`)}
+                      alt={`Foto checklist ke-${index + 1}`}
+                      className="border-line size-16 rounded-md border object-cover"
+                    />
+                  </a>
+                </li>
+              ))}
+            </ul>
+          )}
           <p className="text-fail text-xs font-bold">Defect</p>
           {item.defects.length === 0 ? (
             <p className="text-muted mt-1 text-xs">Tidak ada detail defect.</p>
