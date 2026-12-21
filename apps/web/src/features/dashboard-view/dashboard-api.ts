@@ -16,6 +16,8 @@ export interface DashboardFilters {
   cell: string;
   /** NIK RQC, kosong = semua. */
   rqc: string;
+  /** Hasil checklist, kosong = OK dan NOT OK. */
+  result: '' | 'OK' | 'NOT_OK';
 }
 
 function search(params: Record<string, string>): string {
@@ -47,7 +49,11 @@ export function useDashboardChecklists(
     queryFn: async ({ signal }) =>
       (
         await apiRequest<DashboardChecklistSummaryDto[]>(
-          `/dashboard/checklists?${search({ ...filters, result: result ?? '', defect: defect ?? '' })}`,
+          `/dashboard/checklists?${search({
+            ...filters,
+            result: result ?? filters.result,
+            defect: defect ?? '',
+          })}`,
           { signal },
         )
       ).data,
@@ -70,7 +76,7 @@ export function useDashboardChecklistItems(
           `/dashboard/checklist-items?${search({
             ...filters,
             ...group,
-            result: result ?? '',
+            result: result ?? filters.result,
             defect: defect ?? '',
           })}`,
           { signal },

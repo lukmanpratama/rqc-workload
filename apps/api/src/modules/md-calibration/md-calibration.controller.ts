@@ -7,6 +7,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Query,
   Res,
   StreamableFile,
   UploadedFile,
@@ -16,8 +17,12 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags } from '@nestjs/swagger';
 import type { AuthUser } from '@rqc/shared';
 import {
+  type MdCalibrationHistoryQuery,
+  mdCalibrationHistoryQuerySchema,
   type MdCalibrationSessionInput,
   mdCalibrationSessionSchema,
+  type MdCalibrationSlotDraftInput,
+  mdCalibrationSlotDraftSchema,
   type MdCalibrationSlotInput,
   mdCalibrationSlotSchema,
 } from '@rqc/validation';
@@ -36,6 +41,20 @@ interface UploadedPhoto {
 @Controller('md-calibration')
 export class MdCalibrationController {
   constructor(private readonly calibration: MdCalibrationService) {}
+
+  @Get('machines/today')
+  todayMachines(@CurrentUser() user: AuthUser) {
+    return this.calibration.listTodayMachines(user.id);
+  }
+
+  @Get('history')
+  history(
+    @CurrentUser() user: AuthUser,
+    @Query(new ZodValidationPipe(mdCalibrationHistoryQuerySchema))
+    query: MdCalibrationHistoryQuery,
+  ) {
+    return this.calibration.listHistory(user.id, query);
+  }
 
   @Get('machines/:code')
   lookupMachine(@CurrentUser() user: AuthUser, @Param('code') code: string) {
@@ -58,6 +77,15 @@ export class MdCalibrationController {
   @Post('slots/:id/start')
   startSlot(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.calibration.startSlot(user.id, id);
+  }
+
+  @Patch('slots/:id/draft')
+  saveSlotDraft(
+    @CurrentUser() user: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(mdCalibrationSlotDraftSchema)) body: MdCalibrationSlotDraftInput,
+  ) {
+    return this.calibration.saveSlotDraft(user.id, id, body);
   }
 
   @Patch('slots/:id')

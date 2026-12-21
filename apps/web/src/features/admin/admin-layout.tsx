@@ -17,7 +17,10 @@ const MENU_GROUPS = [
   },
   {
     label: 'Report',
-    items: [{ to: '/admin/checklists', label: 'Data Checklist' }],
+    items: [
+      { to: '/admin/checklists', label: 'Data Checklist' },
+      { to: '/admin/md-calibrations', label: 'MD Calibration' },
+    ],
   },
 ];
 

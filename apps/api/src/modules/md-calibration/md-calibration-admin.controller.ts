@@ -1,7 +1,25 @@
-import { Controller, Get, HttpCode, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags } from '@nestjs/swagger';
-import { type AdminListQuery, adminListQuerySchema } from '@rqc/validation';
+import {
+  type AdminListQuery,
+  adminListQuerySchema,
+  type MdMachineInput,
+  mdMachineSchema,
+} from '@rqc/validation';
 
 import { ResponseMessage } from '../../common/decorators/response-message.decorator.js';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe.js';
@@ -21,6 +39,27 @@ export class MdCalibrationAdminController {
   @Get()
   listMachines(@Query(new ZodValidationPipe(adminListQuerySchema)) query: AdminListQuery) {
     return this.calibration.listMachines(query);
+  }
+
+  @Post()
+  @ResponseMessage('Mesin Metal Detector ditambahkan')
+  createMachine(@Body(new ZodValidationPipe(mdMachineSchema)) body: MdMachineInput) {
+    return this.calibration.createMachine(body);
+  }
+
+  @Patch(':id')
+  @ResponseMessage('Mesin Metal Detector diperbarui')
+  updateMachine(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(mdMachineSchema)) body: MdMachineInput,
+  ) {
+    return this.calibration.updateMachine(id, body);
+  }
+
+  @Delete(':id')
+  @ResponseMessage('Mesin Metal Detector dihapus')
+  removeMachine(@Param('id', ParseUUIDPipe) id: string) {
+    return this.calibration.removeMachine(id);
   }
 
   @Post('import')

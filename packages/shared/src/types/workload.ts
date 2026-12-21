@@ -99,12 +99,22 @@ export interface TodayDto {
   factories: FactoryOption[];
 }
 
+export interface ChecklistCellSummaryDto {
+  id: string;
+  factoryName: string;
+  cellNumber: number;
+  submittedAt: string | null;
+  totalPoints: number;
+  completedPoints: number;
+  notOkPoints: number;
+}
+
 export interface ChecklistSummaryDto {
   id: string;
   date: string;
   status: ChecklistStatus;
   submittedAt: string | null;
-  cells: { factoryName: string; cellNumber: number }[];
+  cells: ChecklistCellSummaryDto[];
   totalPoints: number;
   completedPoints: number;
   notOkPoints: number;

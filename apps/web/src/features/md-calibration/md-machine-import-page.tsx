@@ -1,10 +1,12 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { MdMachineDto, PaginationMeta } from '@rqc/shared';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import type { MdMachineDto } from '@rqc/shared';
 import QRCode from 'qrcode';
 import { useEffect, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
 import { errorMessage, apiRequest } from '@/lib/api-client';
+import type { Column, Field } from '@/features/admin/master-manager';
+import { MasterManager } from '@/features/admin/master-manager';
 
 interface ImportResult {
   added: number;
@@ -12,24 +14,100 @@ interface ImportResult {
   skipped: number;
 }
 
-interface MachinePage {
-  items: MdMachineDto[];
-  meta: PaginationMeta;
-}
-
-const PAGE_SIZE = 25;
-
-function machinePageUrl(page: number, search: string): string {
-  const params = new URLSearchParams({
-    page: String(page),
-    limit: String(PAGE_SIZE),
-  });
-  if (search.trim()) params.set('q', search.trim());
-  return `/admin/md-machines?${params}`;
-}
-
 function value(value: string | null): string {
   return value?.trim() || '—';
+}
+
+const machineFields: Field[] = [
+  { name: 'serialNumber', label: 'Serial Number', required: true, maxLength: 100 },
+  { name: 'qrCode', label: 'QR Code (kosong = Serial Number)', maxLength: 255 },
+  { name: 'typeMesin', label: 'Type', maxLength: 100 },
+  { name: 'areaCalibration', label: 'Area Calibration', maxLength: 100 },
+  { name: 'fileCertification', label: 'File Certification', maxLength: 5_000, wide: true },
+  { name: 'factory', label: 'Factory', maxLength: 100 },
+  { name: 'cell', label: 'Cell', maxLength: 100 },
+  { name: 'building', label: 'Building', maxLength: 100 },
+];
+
+const machineColumns: Column<MdMachineDto>[] = [
+  {
+    header: 'Serial Number',
+    sortKey: 'serialNumber',
+    value: (machine) => machine.serialNumber,
+    cell: (machine) => <span className="font-medium">{machine.serialNumber}</span>,
+  },
+  {
+    header: 'Type',
+    sortKey: 'typeMesin',
+    value: (machine) => machine.typeMesin ?? '',
+    cell: (machine) => value(machine.typeMesin),
+  },
+  {
+    header: 'Area Calibration',
+    sortKey: 'areaCalibration',
+    value: (machine) => machine.areaCalibration ?? '',
+    cell: (machine) => value(machine.areaCalibration),
+  },
+  {
+    header: 'File Certification',
+    sortKey: 'fileCertification',
+    value: (machine) => machine.fileCertification ?? '',
+    cell: (machine) => (
+      <span className="block max-w-48 truncate" title={machine.fileCertification ?? ''}>
+        {value(machine.fileCertification)}
+      </span>
+    ),
+  },
+  {
+    header: 'Factory',
+    sortKey: 'factory',
+    value: (machine) => machine.factory ?? '',
+    cell: (machine) => value(machine.factory),
+  },
+  {
+    header: 'Cell',
+    sortKey: 'cell',
+    value: (machine) => machine.cell ?? '',
+    cell: (machine) => value(machine.cell),
+  },
+  {
+    header: 'Building',
+    sortKey: 'building',
+    value: (machine) => machine.building ?? '',
+    cell: (machine) => value(machine.building),
+  },
+  {
+    header: 'QR Code',
+    sortKey: 'qrCode',
+    value: (machine) => machine.qrCode,
+    cell: (machine) => (
+      <QrCodeImage value={machine.qrCode} label={`QR Code mesin ${machine.serialNumber}`} />
+    ),
+  },
+];
+
+const blankMachine = {
+  serialNumber: '',
+  qrCode: '',
+  typeMesin: '',
+  areaCalibration: '',
+  fileCertification: '',
+  factory: '',
+  cell: '',
+  building: '',
+};
+
+function machineForm(machine: MdMachineDto) {
+  return {
+    serialNumber: machine.serialNumber,
+    qrCode: machine.qrCode,
+    typeMesin: machine.typeMesin ?? '',
+    areaCalibration: machine.areaCalibration ?? '',
+    fileCertification: machine.fileCertification ?? '',
+    factory: machine.factory ?? '',
+    cell: machine.cell ?? '',
+    building: machine.building ?? '',
+  };
 }
 
 function QrCodeImage({ value, label }: { value: string | null; label: string }) {
@@ -78,17 +156,7 @@ function QrCodeImage({ value, label }: { value: string | null; label: string }) 
 
 export function MdMachineImportPage() {
   const [file, setFile] = useState<File | null>(null);
-  const [search, setSearch] = useState('');
-  const [page, setPage] = useState(1);
   const queryClient = useQueryClient();
-  const machines = useQuery({
-    queryKey: ['admin', 'md-machines', page, search],
-    placeholderData: keepPreviousData,
-    queryFn: async ({ signal }): Promise<MachinePage> => {
-      const response = await apiRequest<MdMachineDto[]>(machinePageUrl(page, search), { signal });
-      return { items: response.data, meta: response.meta! };
-    },
-  });
   const importMachines = useMutation({
     mutationFn: async (upload: File) => {
       const form = new FormData();
@@ -103,12 +171,9 @@ export function MdMachineImportPage() {
     },
     onSuccess: async () => {
       setFile(null);
-      setPage(1);
       await queryClient.invalidateQueries({ queryKey: ['admin', 'md-machines'] });
     },
   });
-
-  const totalPages = machines.data?.meta.totalPages ?? 0;
 
   return (
     <section className="space-y-5">
@@ -151,118 +216,15 @@ export function MdMachineImportPage() {
         )}
       </form>
 
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <label className="w-full max-w-sm space-y-1 text-sm font-medium">
-          Cari mesin
-          <input
-            type="search"
-            value={search}
-            onChange={(event) => {
-              setSearch(event.target.value);
-              setPage(1);
-            }}
-            placeholder="Serial, tipe, factory, cell…"
-            className="border-line bg-surface block w-full rounded-lg border px-3 py-2"
-          />
-        </label>
-        <p className="text-muted text-sm">
-          {machines.data?.meta.total ?? 0} mesin
-        </p>
-      </div>
-
-      {machines.error && (
-        <p role="alert" className="text-fail text-sm">
-          Gagal memuat data mesin: {errorMessage(machines.error)}
-        </p>
-      )}
-      <div className="border-line bg-surface overflow-x-auto rounded-xl border">
-        <table className="w-full min-w-[1100px] border-collapse text-left text-sm">
-          <thead className="bg-canvas text-muted">
-            <tr>
-              {[
-                'Serial Number',
-                'Type',
-                'Area Calibration',
-                'File Certification',
-                'QR Code View',
-                'Factory',
-                'Cell',
-                'Building',
-                'QR Code',
-              ].map((heading) => (
-                <th key={heading} scope="col" className="border-line border-b px-3 py-3 font-semibold">
-                  {heading}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {machines.isPending && (
-              <tr>
-                <td colSpan={9} className="text-muted px-3 py-8 text-center">
-                  Memuat data mesin…
-                </td>
-              </tr>
-            )}
-            {!machines.isPending && machines.data?.items.length === 0 && (
-              <tr>
-                <td colSpan={9} className="text-muted px-3 py-8 text-center">
-                  Tidak ada data mesin.
-                </td>
-              </tr>
-            )}
-            {machines.data?.items.map((machine) => (
-              <tr key={machine.id} className="border-line border-b last:border-0">
-                <td className="px-3 py-3 font-medium">{machine.serialNumber}</td>
-                <td className="px-3 py-3">{value(machine.typeMesin)}</td>
-                <td className="px-3 py-3">{value(machine.areaCalibration)}</td>
-                <td className="max-w-48 truncate px-3 py-3" title={machine.fileCertification ?? ''}>
-                  {value(machine.fileCertification)}
-                </td>
-                <td className="px-3 py-3">
-                  <QrCodeImage
-                    value={machine.barcodeViewReport || machine.qrCode}
-                    label={`QR Code View untuk ${machine.serialNumber}`}
-                  />
-                </td>
-                <td className="px-3 py-3">{value(machine.factory)}</td>
-                <td className="px-3 py-3">{value(machine.cell)}</td>
-                <td className="px-3 py-3">{value(machine.building)}</td>
-                <td className="px-3 py-3">
-                  <QrCodeImage
-                    value={machine.qrCode}
-                    label={`QR Code mesin ${machine.serialNumber}`}
-                  />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="flex items-center justify-between gap-3 text-sm">
-        <p className="text-muted">
-          Halaman {machines.data?.meta.page ?? page} dari {Math.max(totalPages, 1)}
-        </p>
-        <div className="flex gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={page <= 1 || machines.isFetching}
-            onClick={() => setPage((current) => Math.max(1, current - 1))}
-          >
-            Sebelumnya
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            disabled={page >= totalPages || machines.isFetching}
-            onClick={() => setPage((current) => current + 1)}
-          >
-            Berikutnya
-          </Button>
-        </div>
-      </div>
+      <MasterManager<MdMachineDto>
+        title="Mesin Metal Detector"
+        path="md-machines"
+        columns={machineColumns}
+        fields={machineFields}
+        blank={blankMachine}
+        toForm={machineForm}
+        describe={(machine) => machine.serialNumber}
+      />
     </section>
   );
 }

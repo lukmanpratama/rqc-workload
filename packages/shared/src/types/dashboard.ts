@@ -23,10 +23,15 @@ export interface DashboardAreaDto extends DashboardCounts {
   processes: DashboardProcessDto[];
 }
 
-export interface DashboardContributionDto {
+export interface DashboardContributionDto extends DashboardCounts {
   name: string;
   count: number;
   percentage: number;
+}
+
+export interface DashboardFactoryAreaDto {
+  factory: string;
+  areas: DashboardContributionDto[];
 }
 
 export interface DashboardProcessDefectDto {
@@ -38,6 +43,7 @@ export interface DashboardProcessDefectDto {
 export interface DashboardProcessDetailDto extends DashboardCounts {
   area: string;
   process: string;
+  checkingQty: number;
   defects: DashboardProcessDefectDto[];
 }
 
@@ -75,15 +81,19 @@ export interface DashboardOverviewDto {
   from: string;
   to: string;
   factory: string;
+  area: string;
   /** Nomor Cell terpilih, kosong bila semua. */
   cell: string;
   /** NIK RQC terpilih, kosong bila semua. */
   rqc: string;
+  result: '' | 'OK' | 'NOT_OK';
   factories: string[];
   cellOptions: number[];
+  areaOptions: string[];
   rqcOptions: { nik: string; name: string }[];
   factoryContributions: DashboardContributionDto[];
   areaContributions: DashboardContributionDto[];
+  factoryAreas: DashboardFactoryAreaDto[];
   processDetails: DashboardProcessDetailDto[];
   summary: DashboardCounts;
   areas: DashboardAreaDto[];

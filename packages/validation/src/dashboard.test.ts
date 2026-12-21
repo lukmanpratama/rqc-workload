@@ -12,6 +12,11 @@ describe('dashboard query schema', () => {
     expect(dashboardQuerySchema.safeParse({ area: 'x'.repeat(101) }).success).toBe(false);
   });
 
+  it('accepts result filters for dashboard cross-filtering', () => {
+    expect(dashboardQuerySchema.parse({ result: 'NOT_OK' }).result).toBe('NOT_OK');
+    expect(dashboardQuerySchema.safeParse({ result: 'NA' }).success).toBe(false);
+  });
+
   it('accepts result and defect filters for the collapsible checklist list', () => {
     expect(
       dashboardChecklistsQuerySchema.safeParse({ result: 'NOT_OK', defect: 'Stitching' }).success,

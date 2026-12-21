@@ -153,13 +153,15 @@ function SubmitCellPanel({ cell }: { cell: CellCheckDto }) {
 export function ChecklistView({
   checklist,
   factories,
+  initialCellId = null,
 }: {
   checklist: ChecklistDto;
   factories?: FactoryOption[];
+  initialCellId?: string | null;
 }) {
   const allSent = checklist.status !== 'DRAFT';
   const sentCount = checklist.cells.filter((cell) => cell.submittedAt).length;
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(initialCellId);
   const [adding, setAdding] = useState(false);
   const addCells = useChecklistMutation(workloadApi.addCells);
   const selected = checklist.cells.find((cell) => cell.id === selectedId) ?? checklist.cells.at(0);

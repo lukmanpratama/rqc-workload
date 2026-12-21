@@ -1,12 +1,13 @@
 import type {
+  MdCalibrationMachineDto,
   MdMachineDto,
   MdCalibrationResult,
   MdCalibrationSessionDto,
   MdCalibrationSlotDto,
 } from '@rqc/shared';
-import type { MdCalibrationSlotInput } from '@rqc/validation';
-import { useMutation } from '@tanstack/react-query';
-import { Suspense, lazy, useCallback, useState } from 'react';
+import type { MdCalibrationSlotDraftInput } from '@rqc/validation';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { CameraIcon, ChevronDownIcon, QrCodeIcon } from '@/components/ui/icons';
@@ -32,49 +33,44 @@ interface ScannedMachine {
   session: MdCalibrationSessionDto;
 }
 
-type Results = Pick<
-  MdCalibrationSlotInput,
-  'acrylic' | 'ferrous' | 'ferrousAcrylic' | 'nonFerrous' | 'conditionalMachine'
->;
-
-function isComplete(results: Partial<Results>): results is Results {
-  return Boolean(
-    results.acrylic &&
-      results.ferrous &&
-      results.ferrousAcrylic &&
-      results.nonFerrous &&
-      results.conditionalMachine,
-  );
-}
+type Results = {
+  acrylic: MdCalibrationResult;
+  ferrous: MdCalibrationResult;
+  ferrousAcrylic: MdCalibrationResult;
+  nonFerrous: MdCalibrationResult;
+  conditionalMachine: 'OK' | 'NOT_OK';
+};
 
 function SlotResults({
   slot,
   pending,
-  onSubmit,
+  onDraftChange,
   onUploadPhoto,
 }: {
   slot: MdCalibrationSlotDto;
   pending: boolean;
-  onSubmit: (slotId: string, input: MdCalibrationSlotInput) => void;
+  onDraftChange: (slotId: string, draft: MdCalibrationSlotDraftInput) => void;
   onUploadPhoto: (slotId: string, file: File) => void;
 }) {
-  const [results, setResults] = useState<Partial<Results>>({
+  const [remarksDraft, setRemarksDraft] = useState<string | null>(null);
+  const remarks = remarksDraft ?? slot.remarks;
+  const remarksTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (remarksTimerRef.current !== null) {
+        window.clearTimeout(remarksTimerRef.current);
+      }
+    };
+  }, []);
+
+  const results: Partial<Results> = {
     acrylic: slot.acrylic ?? undefined,
     ferrous: slot.ferrous ?? undefined,
     ferrousAcrylic: slot.ferrousAcrylic ?? undefined,
     nonFerrous: slot.nonFerrous ?? undefined,
     conditionalMachine: slot.conditionalMachine ?? undefined,
-  });
-  const [remarks, setRemarks] = useState(slot.remarks);
-  const completeResults = isComplete(results)
-    ? {
-        acrylic: results.acrylic,
-        ferrous: results.ferrous,
-        ferrousAcrylic: results.ferrousAcrylic,
-        nonFerrous: results.nonFerrous,
-        conditionalMachine: results.conditionalMachine,
-      }
-    : null;
+  };
   const conditionalNotOk = results.conditionalMachine === 'NOT_OK';
 
   return (
@@ -94,12 +90,21 @@ function SlotResults({
                 onClick={() => {
                   if (key === 'conditionalMachine') {
                     if (option === 'OK' || option === 'NOT_OK') {
-                      setResults((current) => ({ ...current, conditionalMachine: option }));
-                      if (option === 'OK') setRemarks('');
+                      if (option === 'OK') {
+                        if (remarksTimerRef.current !== null) {
+                          window.clearTimeout(remarksTimerRef.current);
+                          remarksTimerRef.current = null;
+                        }
+                        setRemarksDraft(null);
+                      }
+                      onDraftChange(slot.id, {
+                        conditionalMachine: option,
+                        ...(option === 'OK' ? { remarks: '' } : {}),
+                      });
                     }
                   } else if (option === 'PASS' || option === 'FAIL') {
                     const value: MdCalibrationResult = option;
-                    setResults((current) => ({ ...current, [key]: value }));
+                    onDraftChange(slot.id, { [key]: value });
                   }
                 }}
                 className={`min-h-11 rounded-lg border text-sm font-bold ${
@@ -127,9 +132,31 @@ function SlotResults({
             maxLength={1000}
             value={remarks}
             disabled={pending}
-            onChange={(event) => setRemarks(event.target.value)}
+            onChange={(event) => {
+              const nextValue = event.target.value;
+              setRemarksDraft(nextValue);
+              if (remarksTimerRef.current !== null) {
+                window.clearTimeout(remarksTimerRef.current);
+              }
+              remarksTimerRef.current = window.setTimeout(() => {
+                remarksTimerRef.current = null;
+                if (nextValue !== slot.remarks) {
+                  onDraftChange(slot.id, { remarks: nextValue });
+                }
+              }, 500);
+            }}
+            onBlur={() => {
+              if (remarksTimerRef.current !== null) {
+                window.clearTimeout(remarksTimerRef.current);
+                remarksTimerRef.current = null;
+              }
+              if (remarks !== slot.remarks) {
+                onDraftChange(slot.id, { remarks });
+              }
+              setRemarksDraft(null);
+            }}
             placeholder="Jelaskan temuan NOT OK"
-            className="border-line bg-surface min-h-20 w-full rounded-lg border p-3"
+            className="border-line bg-surface min-h-20 w-full rounded-lg border p-3 text-base"
           />
         </label>
       )}
@@ -176,52 +203,57 @@ function SlotResults({
           )}
         </div>
       )}
-
-      <button
-        type="button"
-        disabled={pending || !completeResults || (conditionalNotOk && !remarks.trim())}
-        onClick={() => {
-          if (completeResults) onSubmit(slot.id, { ...completeResults, remarks });
-        }}
-        className="bg-accent text-accent-ink min-h-11 w-full rounded-lg font-bold disabled:opacity-50"
-      >
-        {pending ? 'Menyimpan…' : 'Simpan checklist'}
-      </button>
     </div>
   );
 }
 
 function CalibrationProgressRing({ done, total }: { done: number; total: number }) {
+  const clamped = Math.max(0, Math.min(done, total));
+  const [animatedDone, setAnimatedDone] = useState(0);
+
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      setAnimatedDone(clamped);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [clamped]);
+
+  const progress = total > 0 ? (animatedDone / total) * 100 : 0;
+
   return (
     <svg aria-hidden="true" viewBox="0 0 36 36" className="size-9 shrink-0 -rotate-90">
       <circle cx="18" cy="18" r="15" fill="none" strokeWidth="4" className="stroke-line" />
-      {done > 0 && (
-        <circle
-          cx="18"
-          cy="18"
-          r="15"
-          fill="none"
-          strokeWidth="4"
-          pathLength="100"
-          strokeDasharray={`${(done / total) * 100} 100`}
-          className={done === total ? 'stroke-ok' : 'stroke-accent'}
-        />
-      )}
+      <circle
+        cx="18"
+        cy="18"
+        r="15"
+        fill="none"
+        strokeWidth="4"
+        pathLength="100"
+        strokeDasharray="100 100"
+        strokeLinecap={animatedDone > 0 ? 'round' : 'butt'}
+        style={{
+          strokeDashoffset: 100 - progress,
+          opacity: animatedDone > 0 ? 1 : 0,
+          transition: 'stroke-dashoffset 500ms ease-out, opacity 300ms ease-out, stroke 300ms ease-out',
+        }}
+        className={`motion-reduce:!transition-none ${
+          clamped === total ? 'stroke-ok' : 'stroke-accent'
+        }`}
+      />
     </svg>
   );
 }
 
 function CalibrationSlots({
   session,
-  onStart,
-  onSubmit,
+  onDraftChange,
   onUploadPhoto,
   pending,
   error,
 }: {
   session: MdCalibrationSessionDto;
-  onStart: (slotId: string) => void;
-  onSubmit: (slotId: string, input: MdCalibrationSlotInput) => void;
+  onDraftChange: (slotId: string, draft: MdCalibrationSlotDraftInput) => void;
   onUploadPhoto: (slotId: string, file: File) => void;
   pending: boolean;
   error: string | null;
@@ -248,7 +280,7 @@ function CalibrationSlots({
         const status =
           slot.status === 'SUBMITTED'
             ? ({ tone: 'ok', label: 'Completed' } as const)
-            : slot.status === 'IN_PROGRESS'
+            : slot.status === 'IN_PROGRESS' || done > 0
               ? ({ tone: 'info', label: 'In Progress' } as const)
               : ({ tone: 'neutral', label: 'Belum dimulai' } as const);
         const panelId = `calibration-slot-${slot.id}`;
@@ -264,10 +296,7 @@ function CalibrationSlots({
                 aria-expanded={open}
                 aria-controls={panelId}
                 disabled={pending}
-                onClick={() => {
-                  setExpandedSlotId(open ? null : slot.id);
-                  if (!open && slot.status === 'NOT_STARTED') onStart(slot.id);
-                }}
+                onClick={() => setExpandedSlotId(open ? null : slot.id)}
                 className="flex w-full items-center gap-3 p-3 text-left disabled:opacity-60"
               >
                 <CalibrationProgressRing done={done} total={5} />
@@ -291,11 +320,7 @@ function CalibrationSlots({
 
             {open && (
               <div id={panelId} className="border-line space-y-3 border-t px-3 pt-4 pb-3">
-                {slot.status === 'NOT_STARTED' ? (
-                  <p className="text-muted text-sm">
-                    {pending ? 'Membuka checklist…' : 'Pilih jadwal ini untuk memulai checklist.'}
-                  </p>
-                ) : slot.status === 'SUBMITTED' ? (
+                {slot.status === 'SUBMITTED' ? (
                   <div className="space-y-3">
                     <ul className="space-y-2 text-sm">
                       {RESULT_LABELS.map(({ key, label }) => (
@@ -310,31 +335,54 @@ function CalibrationSlots({
                     {slot.conditionalMachine === 'NOT_OK' && slot.remarks && (
                       <p className="text-sm">Remarks: {slot.remarks}</p>
                     )}
-                    {slot.conditionalMachine === 'NOT_OK' && slot.photos.length > 0 && (
-                      <ul className="flex flex-wrap gap-2">
-                        {slot.photos.map((photo, index) => (
-                          <li key={photo.id}>
-                            <a
-                              href={apiUrl(`/md-calibration/photos/${photo.id}`)}
-                              target="_blank"
-                              rel="noreferrer"
-                            >
-                              <img
-                                src={apiUrl(`/md-calibration/photos/${photo.id}`)}
-                                alt={`Foto checklist ke-${index + 1}`}
-                                className="border-line size-20 rounded-lg border object-cover"
-                              />
-                            </a>
-                          </li>
-                        ))}
-                      </ul>
+                    {slot.conditionalMachine === 'NOT_OK' && (
+                      <div className="space-y-2">
+                        {slot.photos.length > 0 && (
+                          <ul className="flex flex-wrap gap-2">
+                            {slot.photos.map((photo, index) => (
+                              <li key={photo.id}>
+                                <a
+                                  href={apiUrl(`/md-calibration/photos/${photo.id}`)}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                >
+                                  <img
+                                    src={apiUrl(`/md-calibration/photos/${photo.id}`)}
+                                    alt={`Foto checklist ke-${index + 1}`}
+                                    className="border-line size-20 rounded-lg border object-cover"
+                                  />
+                                </a>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {slot.photos.length < 5 && (
+                          <label className="border-accent/50 text-accent flex size-20 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed text-xs font-semibold">
+                            <CameraIcon className="size-5" />
+                            Upload Foto
+                            <input
+                              type="file"
+                              accept="image/jpeg,image/png,image/webp"
+                              capture="environment"
+                              className="sr-only"
+                              disabled={pending}
+                              onChange={(event) => {
+                                const file = event.target.files?.[0];
+                                event.target.value = '';
+                                if (file) onUploadPhoto(slot.id, file);
+                              }}
+                            />
+                          </label>
+                        )}
+                      </div>
                     )}
                   </div>
                 ) : (
                   <SlotResults
+                    key={slot.id}
                     slot={slot}
                     pending={pending}
-                    onSubmit={onSubmit}
+                    onDraftChange={onDraftChange}
                     onUploadPhoto={onUploadPhoto}
                   />
                 )}
@@ -352,40 +400,95 @@ export function MdCalibrationPage() {
   const [input, setInput] = useState('');
   const [scanning, setScanning] = useState(false);
   const [scannedMachines, setScannedMachines] = useState<ScannedMachine[]>([]);
+  const [hiddenMachineIds, setHiddenMachineIds] = useState<Set<string>>(new Set());
   const [selectedMachineId, setSelectedMachineId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
+  const draftSeqRef = useRef<Map<string, number>>(new Map());
+  const todayMachines = useQuery({
+    queryKey: ['md-calibration', 'today'],
+    queryFn: mdCalibrationApi.listToday,
+    retry: false,
+  });
 
   const showActionError = useCallback((error: Error) => {
     setActionError(errorMessage(error));
   }, []);
 
-  const addScannedMachine = useCallback((entry: ScannedMachine) => {
-    setScannedMachines((current) => {
-      if (current.some(({ machine }) => machine.id === entry.machine.id)) {
-        return current.map((item) =>
-          item.machine.id === entry.machine.id ? entry : item,
-        );
-      }
-      return [...current, entry];
-    });
-    setSelectedMachineId(entry.machine.id);
-    setActionError(null);
-  }, []);
-
-  const updateMachineSession = useCallback(
-    (machineId: string, session: MdCalibrationSessionDto) => {
-      setScannedMachines((current) =>
-        current.map((entry) => (entry.machine.id === machineId ? { ...entry, session } : entry)),
+  const syncTodayQuery = useCallback(
+    (entry: MdCalibrationMachineDto) => {
+      queryClient.setQueryData<MdCalibrationMachineDto[]>(
+        ['md-calibration', 'today'],
+        (current) => {
+          if (!current) return [entry];
+          const exists = current.some((item) => item.machine.id === entry.machine.id);
+          return exists
+            ? current.map((item) => (item.machine.id === entry.machine.id ? entry : item))
+            : [...current, entry];
+        },
       );
+    },
+    [queryClient],
+  );
+
+  const addScannedMachine = useCallback(
+    (entry: ScannedMachine) => {
+      setHiddenMachineIds((current) => {
+        if (!current.has(entry.machine.id)) return current;
+        const next = new Set(current);
+        next.delete(entry.machine.id);
+        return next;
+      });
+      setScannedMachines((current) => {
+        if (current.some(({ machine }) => machine.id === entry.machine.id)) {
+          return current.map((item) =>
+            item.machine.id === entry.machine.id ? entry : item,
+          );
+        }
+        return [...current, entry];
+      });
+      syncTodayQuery(entry);
+      setSelectedMachineId(entry.machine.id);
       setActionError(null);
     },
-    [],
+    [syncTodayQuery],
+  );
+
+  const updateMachineSession = useCallback(
+    (machineId: string, session: MdCalibrationSessionDto, invalidate = true) => {
+      setScannedMachines((current) => {
+        if (current.some((entry) => entry.machine.id === machineId)) {
+          return current.map((entry) =>
+            entry.machine.id === machineId ? { ...entry, session } : entry,
+          );
+        }
+        const fromToday = queryClient
+          .getQueryData<MdCalibrationMachineDto[]>(['md-calibration', 'today'])
+          ?.find((entry) => entry.machine.id === machineId);
+        return fromToday ? [...current, { machine: fromToday.machine, session }] : current;
+      });
+      queryClient.setQueryData<MdCalibrationMachineDto[]>(
+        ['md-calibration', 'today'],
+        (current) =>
+          current?.map((entry) =>
+            entry.machine.id === machineId ? { ...entry, session } : entry,
+          ),
+      );
+      setActionError(null);
+      if (invalidate) {
+        void queryClient.invalidateQueries({ queryKey: ['md-calibration', 'today'] });
+      }
+    },
+    [queryClient],
   );
 
   const createSession = useMutation({
     mutationFn: ({ machineId }: { machineId: string; machine: MdMachineDto }) =>
       mdCalibrationApi.createSession(machineId),
-    onSuccess: (session, { machine }) => addScannedMachine({ machine, session }),
+    onSuccess: (session, { machine }) => {
+      addScannedMachine({ machine, session });
+      void queryClient.invalidateQueries({ queryKey: ['md-calibration', 'today'] });
+    },
     onError: showActionError,
   });
   const createSessionForMachine = createSession.mutate;
@@ -394,8 +497,7 @@ export function MdCalibrationPage() {
     onSuccess: ({ machine, session }) => {
       const existing = scannedMachines.find((entry) => entry.machine.id === machine.id);
       if (existing) {
-        setSelectedMachineId(existing.machine.id);
-        setActionError(null);
+        addScannedMachine(existing);
       } else if (session) {
         addScannedMachine({ machine, session });
       } else {
@@ -406,23 +508,21 @@ export function MdCalibrationPage() {
     retry: false,
   });
   const lookupMachineForCode = lookupMachine.mutate;
-  const startSlot = useMutation({
-    mutationFn: ({ slotId }: { machineId: string; slotId: string }) =>
-      mdCalibrationApi.startSlot(slotId),
-    onSuccess: (session, { machineId }) => updateMachineSession(machineId, session),
-    onError: showActionError,
-  });
-  const submitSlot = useMutation({
+  const saveSlotDraft = useMutation({
     mutationFn: ({
       slotId,
-      value,
+      draft,
     }: {
       machineId: string;
       slotId: string;
-      value: MdCalibrationSlotInput;
-    }) =>
-      mdCalibrationApi.submitSlot(slotId, value),
-    onSuccess: (session, { machineId }) => updateMachineSession(machineId, session),
+      draft: MdCalibrationSlotDraftInput;
+      seq: number;
+    }) => mdCalibrationApi.saveSlotDraft(slotId, draft),
+    onSuccess: (session, { machineId, slotId, seq }) => {
+      if ((draftSeqRef.current.get(slotId) ?? 0) === seq) {
+        updateMachineSession(machineId, session, false);
+      }
+    },
     onError: showActionError,
   });
   const uploadPhoto = useMutation({
@@ -448,48 +548,115 @@ export function MdCalibrationPage() {
       setActionError(null);
 
       const existing = scannedMachines.find(
-        ({ machine }) => machine.serialNumber === value || machine.qrCode === value,
+        ({ machine }) =>
+          machine.serialNumber === value ||
+          machine.qrCode === value ||
+          machine.barcode === value,
       );
       if (existing) {
-        setSelectedMachineId(existing.machine.id);
+        addScannedMachine(existing);
         return;
       }
 
       lookupMachineForCode(value);
     },
-    [lookupMachineForCode, scannedMachines],
+    [addScannedMachine, lookupMachineForCode, scannedMachines],
   );
 
+  const machinesById = new Map(
+    (todayMachines.data ?? []).map((entry) => [entry.machine.id, entry] as const),
+  );
+  for (const entry of scannedMachines) machinesById.set(entry.machine.id, entry);
+  const machineEntries = [...machinesById.values()].filter(
+    ({ machine }) => !hiddenMachineIds.has(machine.id),
+  );
   const selectedMachine =
-    scannedMachines.find(({ machine }) => machine.id === selectedMachineId) ?? null;
+    machineEntries.find(({ machine }) => machine.id === selectedMachineId) ??
+    (selectedMachineId === null ? machineEntries[0] ?? null : null);
   const pending =
     lookupMachine.isPending ||
     createSession.isPending ||
-    startSlot.isPending ||
-    submitSlot.isPending ||
     uploadPhoto.isPending;
-  const finishedMachines = scannedMachines.filter(
+  const finishedMachines = machineEntries.filter(
     ({ session }) =>
       session.slots.length > 0 && session.slots.every((slot) => slot.status === 'SUBMITTED'),
   ).length;
 
-  const machineProgress = (session: MdCalibrationSessionDto) => {
-    const progressSlot =
-      session.slots.find((slot) => slot.status === 'IN_PROGRESS') ??
-      [...session.slots].reverse().find((slot) => slot.status === 'SUBMITTED') ??
-      session.slots.find((slot) => slot.status === 'NOT_STARTED');
-    if (!progressSlot) return 0;
-    return [
-      progressSlot.acrylic,
-      progressSlot.ferrous,
-      progressSlot.ferrousAcrylic,
-      progressSlot.nonFerrous,
-      progressSlot.conditionalMachine,
+  const slotDoneCount = (slot: MdCalibrationSlotDto) =>
+    [
+      slot.acrylic,
+      slot.ferrous,
+      slot.ferrousAcrylic,
+      slot.nonFerrous,
+      slot.conditionalMachine,
     ].filter((result) => result !== null).length;
+
+  const machineDailyProgress = (session: MdCalibrationSessionDto) => {
+    const total = session.slots.length * 5;
+    const done = session.slots.reduce((sum, slot) => sum + slotDoneCount(slot), 0);
+    return { done, total };
   };
+
+  const machineTabLabel = (machine: MdMachineDto) =>
+    [machine.factory, machine.areaCalibration, machine.cell]
+      .map((part) => part?.trim())
+      .filter(Boolean)
+      .join(' · ') ||
+    machine.building?.trim() ||
+    'Mesin';
 
   return (
     <div className="space-y-4">
+      {(scanning || !selectedMachine) && (
+        <section className="border-accent/40 bg-surface space-y-3 rounded-xl border p-4 text-center">
+          {scanning ? (
+            <div className="text-left">
+              <Suspense fallback={<p className="text-sm">Memuat pemindai QR…</p>}>
+                <QrScanner onDetected={acceptCode} onClose={() => setScanning(false)} />
+              </Suspense>
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={pending}
+              onClick={() => setScanning(true)}
+              className="border-accent text-accent flex min-h-16 w-full flex-col items-center justify-center rounded-lg border text-sm font-semibold disabled:opacity-50"
+            >
+              <QrCodeIcon className="size-5" />
+              <span>+ SCAN MESIN</span>
+              <span className="text-muted text-xs font-normal">
+                Scan QR Code untuk menambahkan mesin berikutnya
+              </span>
+            </button>
+          )}
+          <form
+            className="flex gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              acceptCode(input);
+            }}
+          >
+            <label className="sr-only" htmlFor="machine-code">
+              Serial number mesin
+            </label>
+            <input
+              id="machine-code"
+              value={input}
+              onChange={(event) => setInput(event.target.value)}
+              placeholder="Atau masukkan serial number"
+              className="border-line bg-surface min-h-11 min-w-0 flex-1 rounded-lg border px-3"
+            />
+            <button
+              type="submit"
+              disabled={!input.trim() || pending}
+              className="bg-accent text-accent-ink min-h-11 rounded-lg px-4 font-bold disabled:opacity-50"
+            >
+              Cari
+            </button>
+          </form>
+        </section>
+      )}
+
       {selectedMachine && (
         <>
           <div className="flex items-center justify-between gap-3">
@@ -501,60 +668,73 @@ export function MdCalibrationPage() {
                 year: 'numeric',
               }).format(new Date(`${selectedMachine.session.date}T00:00:00`))}
             </p>
-            <Badge tone={finishedMachines === scannedMachines.length ? 'ok' : 'neutral'}>
-              {finishedMachines} / {scannedMachines.length} Mesin selesai
+            <Badge
+              tone={
+                machineEntries.length > 0 && finishedMachines === machineEntries.length
+                  ? 'ok'
+                  : 'neutral'
+              }
+            >
+              {finishedMachines} / {machineEntries.length} Mesin selesai
             </Badge>
           </div>
 
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
-            {scannedMachines.map(({ machine: scanned, session }) => {
-              const active = scanned.id === selectedMachine.machine.id;
-              return (
-                <button
-                  key={scanned.id}
-                  type="button"
-                  aria-pressed={active}
-                  disabled={pending}
-                  onClick={() => {
-                    setSelectedMachineId(scanned.id);
-                    setActionError(null);
-                  }}
-                  className={`shrink-0 rounded-lg border px-3 py-2 text-left text-xs ${
-                    active
-                      ? 'border-accent bg-accent text-white'
-                      : 'border-line bg-surface text-ink'
-                  }`}
-                >
-                  <span className="block font-bold">
-                    {scanned.serialNumber} · {scanned.factory ?? scanned.building ?? 'Mesin'}
-                  </span>
-                  <span className="mt-1 block">{machineProgress(session)} / 5 point</span>
-                </button>
-              );
-            })}
-            <button
-              type="button"
-              disabled={pending}
-              onClick={() => setScanning(true)}
-              className="bg-accent/10 text-accent min-h-11 shrink-0 rounded-lg px-3 text-sm font-semibold disabled:opacity-50"
-            >
-              + Scan Mesin
-            </button>
-            <button
-              type="button"
-              disabled={pending || !selectedMachine}
-              onClick={() => {
-                const remaining = scannedMachines.filter(
-                  ({ machine }) => machine.id !== selectedMachine.machine.id,
+          <div className="space-y-2">
+            <div className="flex items-center gap-2 overflow-x-auto pb-1">
+              {machineEntries.map(({ machine: scanned, session }) => {
+                const active = scanned.id === selectedMachine.machine.id;
+                const progress = machineDailyProgress(session);
+                return (
+                  <button
+                    key={scanned.id}
+                    type="button"
+                    aria-pressed={active}
+                    disabled={pending}
+                    onClick={() => {
+                      setSelectedMachineId(scanned.id);
+                      setActionError(null);
+                    }}
+                    className={`shrink-0 rounded-lg border px-3 py-2 text-left text-xs ${
+                      active
+                        ? 'border-accent bg-accent text-white'
+                        : 'border-line bg-surface text-ink'
+                    }`}
+                  >
+                    <span className="block font-bold">{machineTabLabel(scanned)}</span>
+                    <span className="mt-1 block">
+                      {progress.done} / {progress.total} point
+                    </span>
+                  </button>
                 );
-                setScannedMachines(remaining);
-                setSelectedMachineId(remaining[0]?.machine.id ?? null);
-                setActionError(null);
-              }}
-              className="border-line text-fail min-h-11 shrink-0 rounded-lg border px-3 text-sm font-semibold disabled:opacity-50"
-            >
-              Hapus Mesin
-            </button>
+              })}
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                disabled={pending}
+                onClick={() => setScanning(true)}
+                className="bg-accent/10 text-accent min-h-11 rounded-lg px-3 text-sm font-semibold disabled:opacity-50"
+              >
+                + Scan Mesin
+              </button>
+              <button
+                type="button"
+                disabled={pending || !selectedMachine}
+                onClick={() => {
+                  const remaining = machineEntries.filter(
+                    ({ machine }) => machine.id !== selectedMachine.machine.id,
+                  );
+                  setHiddenMachineIds((current) =>
+                    new Set(current).add(selectedMachine.machine.id),
+                  );
+                  setSelectedMachineId(remaining[0]?.machine.id ?? null);
+                  setActionError(null);
+                }}
+                className="border-line text-fail min-h-11 rounded-lg border px-3 text-sm font-semibold disabled:opacity-50"
+              >
+                Hapus Mesin
+              </button>
+            </div>
           </div>
 
           <section className="border-line bg-surface rounded-xl border p-4">
@@ -576,17 +756,43 @@ export function MdCalibrationPage() {
           </section>
 
           <CalibrationSlots
+            key={selectedMachine.machine.id}
             session={selectedMachine.session}
-            onStart={(slotId) =>
-              startSlot.mutate({ machineId: selectedMachine.machine.id, slotId })
-            }
-            onSubmit={(slotId, value) =>
-              submitSlot.mutate({
+            onDraftChange={(slotId, draft) => {
+              const nextSession: MdCalibrationSessionDto = {
+                ...selectedMachine.session,
+                slots: selectedMachine.session.slots.map((slot) => {
+                  if (slot.id !== slotId) return slot;
+                  const updated = { ...slot, ...draft };
+                  const complete =
+                    updated.acrylic !== null &&
+                    updated.ferrous !== null &&
+                    updated.ferrousAcrylic !== null &&
+                    updated.nonFerrous !== null &&
+                    updated.conditionalMachine !== null &&
+                    (updated.conditionalMachine !== 'NOT_OK' || updated.remarks.trim().length > 0);
+                  const hasAny =
+                    updated.acrylic !== null ||
+                    updated.ferrous !== null ||
+                    updated.ferrousAcrylic !== null ||
+                    updated.nonFerrous !== null ||
+                    updated.conditionalMachine !== null;
+                  return {
+                    ...updated,
+                    status: complete ? 'SUBMITTED' : hasAny ? 'IN_PROGRESS' : 'NOT_STARTED',
+                  };
+                }),
+              };
+              updateMachineSession(selectedMachine.machine.id, nextSession, false);
+              const nextSeq = (draftSeqRef.current.get(slotId) ?? 0) + 1;
+              draftSeqRef.current.set(slotId, nextSeq);
+              saveSlotDraft.mutate({
                 machineId: selectedMachine.machine.id,
                 slotId,
-                value,
-              })
-            }
+                draft,
+                seq: nextSeq,
+              });
+            }}
             onUploadPhoto={(slotId, file) =>
               uploadPhoto.mutate({
                 machineId: selectedMachine.machine.id,
@@ -604,60 +810,20 @@ export function MdCalibrationPage() {
         (!selectedMachine || lookupMachine.isError || createSession.isError) && (
         <p role="alert" className="text-fail text-sm">{actionError}</p>
       )}
+      {todayMachines.isPending && (
+        <p role="status" className="text-muted text-sm">Memuat kalibrasi tersimpan…</p>
+      )}
+      {todayMachines.error && (
+        <p role="alert" className="text-fail text-sm">
+          Gagal memuat kalibrasi tersimpan: {errorMessage(todayMachines.error)}
+        </p>
+      )}
       {lookupMachine.isPending && (
         <p role="status" className="text-muted text-sm">Memeriksa mesin…</p>
       )}
       {createSession.isPending && (
         <p role="status" className="text-muted text-sm">Menyiapkan jadwal kalibrasi…</p>
       )}
-
-      <section className="border-accent/40 bg-surface space-y-3 rounded-xl border p-4 text-center">
-        {scanning ? (
-          <div className="text-left">
-            <Suspense fallback={<p className="text-sm">Memuat pemindai QR…</p>}>
-              <QrScanner onDetected={acceptCode} onClose={() => setScanning(false)} />
-            </Suspense>
-          </div>
-        ) : (
-          <button
-            type="button"
-            disabled={pending}
-            onClick={() => setScanning(true)}
-            className="border-accent text-accent flex min-h-16 w-full flex-col items-center justify-center rounded-lg border text-sm font-semibold disabled:opacity-50"
-          >
-            <QrCodeIcon className="size-5" />
-            <span>+ SCAN MESIN</span>
-            <span className="text-muted text-xs font-normal">
-              Scan QR Code untuk menambahkan mesin berikutnya
-            </span>
-          </button>
-        )}
-        <form
-          className="flex gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            acceptCode(input);
-          }}
-        >
-          <label className="sr-only" htmlFor="machine-code">
-            Serial number mesin
-          </label>
-          <input
-            id="machine-code"
-            value={input}
-            onChange={(event) => setInput(event.target.value)}
-            placeholder="Atau masukkan serial number"
-            className="border-line bg-surface min-h-11 min-w-0 flex-1 rounded-lg border px-3"
-          />
-          <button
-            type="submit"
-            disabled={!input.trim() || pending}
-            className="bg-accent text-accent-ink min-h-11 rounded-lg px-4 font-bold disabled:opacity-50"
-          >
-            Cari
-          </button>
-        </form>
-      </section>
     </div>
   );
 }

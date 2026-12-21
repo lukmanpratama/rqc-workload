@@ -134,10 +134,18 @@ export class WorkloadService {
           date: checklist.date,
           status: checklist.status,
           submittedAt: checklist.submittedAt,
-          cells: checklist.cells.map(({ factoryName, cellNumber }) => ({
-            factoryName,
-            cellNumber,
-          })),
+          cells: checklist.cells.map((cell) => {
+            const cellItems = cell.blocks.flatMap((block) => block.items);
+            return {
+              id: cell.id,
+              factoryName: cell.factoryName,
+              cellNumber: cell.cellNumber,
+              submittedAt: cell.submittedAt,
+              totalPoints: cellItems.length,
+              completedPoints: cellItems.filter((item) => item.issues.length === 0).length,
+              notOkPoints: cellItems.filter((item) => item.result === 'NOT_OK').length,
+            };
+          }),
           totalPoints: items.length,
           completedPoints: items.filter((item) => item.issues.length === 0).length,
           notOkPoints: items.filter((item) => item.result === 'NOT_OK').length,

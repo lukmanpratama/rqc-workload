@@ -2,6 +2,7 @@ import type {
   DashboardCounts,
   DashboardChecklistOccurrenceDto,
   DashboardChecklistSummaryDto,
+  DashboardFactoryAreaDto,
   DashboardProcessDetailDto,
   DashboardContributionDto,
 } from '@rqc/shared';
@@ -23,15 +24,17 @@ import {
 type Result = 'OK' | 'NOT_OK';
 type Drilldown =
   | { kind: 'result'; value: Result }
-  | { kind: 'factory' | 'area'; value: string }
+  | { kind: 'factory'; value: string }
+  | { kind: 'area'; value: string; factory?: string; result?: Result }
   | {
       kind: 'defect';
       value: string;
-      parent?: { kind: 'factory' | 'area'; value: string };
+      parent?: { kind: 'factory' | 'area'; value: string; factory?: string; result?: Result };
     }
   | null;
 
 const pct = (value: number) => `${value.toFixed(1)}%`;
+const defectPct = (value: number) => `${value.toFixed(2)}%`;
 const countOf = (counts: DashboardCounts, result: Result) =>
   result === 'OK' ? counts.ok : counts.notOk;
 const pctOf = (counts: DashboardCounts, result: Result) =>
@@ -83,93 +86,347 @@ function SummaryCard({
   );
 }
 
-function DistributionChart({
-  title,
+const AREA_COLORS = ['#2679f9', '#1fa58a', '#f4bd35', '#8365e8', '#e36b48', '#6583a6'];
+
+function FloatingChartTooltip({
+  x,
+  y,
+  children,
+}: {
+  x: number;
+  y: number;
+  children: React.ReactNode;
+}) {
+  const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 1024;
+  const viewportHeight = typeof window !== 'undefined' ? window.innerHeight : 768;
+  const estimatedWidth = 220;
+  const placeLeft = x + 14 + estimatedWidth > viewportWidth - 8;
+  const left = placeLeft ? Math.max(8, x - estimatedWidth - 10) : Math.max(8, x + 14);
+  const top = Math.min(Math.max(8, y - 14), Math.max(8, viewportHeight - 64));
+
+  return (
+    <div
+      role="tooltip"
+      style={{ left, top }}
+      className="border-line bg-ink pointer-events-none fixed z-50 max-w-56 rounded-lg border px-2.5 py-1.5 text-xs text-white shadow-lg"
+    >
+      {children}
+    </div>
+  );
+}
+
+function TopFactoryChart({
   rows,
   selected,
   onSelect,
 }: {
-  title: string;
   rows: DashboardContributionDto[];
   selected: string;
   onSelect: (name: string) => void;
 }) {
-  const colors = ['#2679f9', '#1fa58a', '#f4bd35', '#8365e8', '#e36b48', '#6583a6'];
-  const total = rows.reduce((sum, row) => sum + row.count, 0);
-  const segments = rows.reduce<
-    (DashboardContributionDto & { color: string; start: number; end: number })[]
-  >((current, row, index) => {
-    const start = current.at(-1)?.end ?? 0;
-    const end = total ? start + (row.count / total) * 100 : 0;
-    return [
-      ...current,
-      { ...row, color: colors[index % colors.length]!, start, end },
-    ];
-  }, []);
-  const gradient = total
-    ? segments.map((row) => `${row.color} ${row.start}% ${row.end}%`).join(', ')
-    : 'var(--color-line) 0% 100%';
-  const titleIcon =
-    title === 'Top Factory' ? (
-      <svg viewBox="0 0 24 24" aria-hidden="true" className="size-5 fill-current">
-        <path d="M3 21V8l6 3V7l6 4V3h6v18H3Zm2-2h2v-2H5v2Zm0-4h2v-2H5v2Zm5 4h2v-2h-2v2Zm0-4h2v-2h-2v2Zm5 4h2v-2h-2v2Zm0-4h2v-2h-2v2Zm1-8h2V5h-2v2Zm0 4h2V9h-2v2Z" />
-      </svg>
-    ) : (
-      <svg viewBox="0 0 24 24" aria-hidden="true" className="size-5 fill-current">
-        <path d="M12 2a8 8 0 0 0-8 8c0 5.5 8 12 8 12s8-6.5 8-12a8 8 0 0 0-8-8Zm0 11a3 3 0 1 1 0-6 3 3 0 0 1 0 6Z" />
-      </svg>
-    );
+  const [hovered, setHovered] = useState<{
+    row: DashboardContributionDto;
+    x: number;
+    y: number;
+  } | null>(null);
 
   return (
-    <section className="border-line bg-surface rounded-xl border p-3">
-      <div className="flex items-center gap-2">
-        <span className="text-accent">{titleIcon}</span>
-        <h3 className="mr-auto text-sm font-bold">{title}</h3>
-        <svg
-          viewBox="0 0 24 24"
-          aria-hidden="true"
-          className="text-accent size-4 fill-current"
-        >
-          <path d="M3 4h18l-7 8v6l-4 2v-8L3 4Z" />
-        </svg>
+    <section className="border-line bg-surface relative flex min-w-0 flex-col overflow-hidden rounded-xl border p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-accent">
+          <svg viewBox="0 0 24 24" aria-hidden="true" className="size-5 fill-current">
+            <path d="M3 21V8l6 3V7l6 4V3h6v18H3Zm2-2h2v-2H5v2Zm0-4h2v-2H5v2Zm5 4h2v-2h-2v2Zm0-4h2v-2h-2v2Zm5 4h2v-2h-2v2Zm0-4h2v-2h-2v2Zm1-8h2V5h-2v2Zm0 4h2V9h-2v2Z" />
+          </svg>
+        </span>
+        <h3 className="mr-auto text-sm font-bold">Top Factory</h3>
+        <div className="flex items-center gap-2 text-[11px] font-semibold">
+          <span className="inline-flex items-center gap-1">
+            <span className="bg-ok size-2.5 rounded-xs" />
+            OK
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <span className="bg-fail size-2.5 rounded-xs" />
+            NOT OK
+          </span>
+        </div>
       </div>
+
+      {hovered && (
+        <FloatingChartTooltip x={hovered.x} y={hovered.y}>
+          <p className="font-bold">{hovered.row.name}</p>
+          <p>
+            OK: {pct(hovered.row.okPct)} ({hovered.row.ok})
+          </p>
+          <p>
+            NOT OK: {pct(hovered.row.notOkPct)} ({hovered.row.notOk})
+          </p>
+          <p className="text-white/75">Total: {hovered.row.total}</p>
+        </FloatingChartTooltip>
+      )}
+
       {rows.length === 0 ? (
-        <p className="text-muted mt-2 text-sm">Belum ada data.</p>
+        <p className="text-muted mt-3 text-sm">Belum ada data.</p>
       ) : (
-        <div className="mt-2 flex min-w-0 items-center gap-3">
-          <div
-            role="img"
-            aria-label={`${total} checklist input, kontribusi kategori total 100%`}
-            className="flex size-20 shrink-0 items-center justify-center rounded-full"
-            style={{ background: `conic-gradient(${gradient})` }}
-          >
-            <span className="bg-surface flex size-14 flex-col items-center justify-center rounded-full text-center">
-              <strong className="text-ink text-sm">{total ? '100%' : '0%'}</strong>
-              <span className="text-muted text-[10px]">Input</span>
-            </span>
-          </div>
-          <ul className="min-w-0 flex-1 space-y-2 overflow-y-auto text-xs">
-            {segments.map((row) => (
-              <li key={row.name}>
+        <div className="mt-2 w-full min-w-0 overflow-x-auto pb-1">
+          <div role="list" aria-label="Top Factory" className="flex w-max min-w-full items-end gap-1">
+            {rows.map((row) => {
+              const isSelected = selected === row.name;
+              return (
                 <button
+                  key={row.name}
                   type="button"
-                  aria-pressed={selected === row.name}
+                  role="listitem"
+                  aria-pressed={isSelected}
+                  onMouseEnter={(event) =>
+                    setHovered({ row, x: event.clientX, y: event.clientY })
+                  }
+                  onMouseMove={(event) =>
+                    setHovered({ row, x: event.clientX, y: event.clientY })
+                  }
+                  onMouseLeave={() =>
+                    setHovered((current) => (current?.row.name === row.name ? null : current))
+                  }
+                  onFocus={(event) => {
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    setHovered({ row, x: rect.right, y: rect.top + rect.height / 2 });
+                  }}
+                  onBlur={() =>
+                    setHovered((current) => (current?.row.name === row.name ? null : current))
+                  }
                   onClick={() => onSelect(row.name)}
-                  className={cn('flex w-full items-center gap-2 rounded-md p-1 text-left', selected === row.name && 'bg-accent-soft')}
+                  className={cn(
+                    'flex w-16 shrink-0 flex-1 flex-col items-center rounded-lg p-1 text-center transition-colors',
+                    isSelected ? 'bg-accent-soft ring-accent/40 ring-1' : 'hover:bg-canvas',
+                  )}
                 >
-                  <span className="size-2.5 shrink-0 rounded-full" style={{ background: row.color }} />
-                  <span className="min-w-0 flex-1 truncate">{row.name}</span>
-                  <span className="shrink-0 font-semibold">
-                    {pct(row.percentage)} ({row.count})
+                  <div className="border-line flex h-28 w-full items-end justify-center gap-1 border-b px-0.5 pb-1">
+                    <div className="flex h-full flex-1 flex-col items-center justify-end gap-0.5">
+                      <span className="text-ok text-[9px] leading-none font-bold tracking-tight">
+                        {pct(row.okPct)}
+                      </span>
+                      <div className="bg-canvas flex h-20 w-3.5 items-end overflow-hidden rounded-t">
+                        <div
+                          className="bg-ok w-full rounded-t"
+                          style={{
+                            height: row.okPct > 0 ? `${Math.max(row.okPct, 4)}%` : '0%',
+                          }}
+                        />
+                      </div>
+                    </div>
+                    <div className="flex h-full flex-1 flex-col items-center justify-end gap-0.5">
+                      <span className="text-fail text-[9px] leading-none font-bold tracking-tight">
+                        {pct(row.notOkPct)}
+                      </span>
+                      <div className="bg-canvas flex h-20 w-3.5 items-end overflow-hidden rounded-t">
+                        <div
+                          className="bg-fail w-full rounded-t"
+                          style={{
+                            height: row.notOkPct > 0 ? `${Math.max(row.notOkPct, 4)}%` : '0%',
+                          }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <span className="mt-1 w-full truncate text-[10px] font-semibold" title={row.name}>
+                    {row.name}
+                  </span>
+                  <span className="text-muted text-[9px]">
+                    {row.ok}/{row.notOk}
                   </span>
                 </button>
-              </li>
-            ))}
-          </ul>
+              );
+            })}
+          </div>
         </div>
       )}
-      <p className="text-muted mt-2 text-[10px]">
-        Persentase kontribusi input checklist per {title === 'Top Factory' ? 'Factory' : 'Area'}.
+
+      <p className="text-muted mt-auto pt-2 text-[10px]">
+        Persentase OK dan NOT OK per Factory (jumlah OK/NOT OK).
+      </p>
+    </section>
+  );
+}
+
+function TopAreaByFactoryChart({
+  groups,
+  selectedFactory,
+  selectedArea,
+  resultFilter,
+  onSelect,
+}: {
+  groups: DashboardFactoryAreaDto[];
+  selectedFactory: string;
+  selectedArea: string;
+  resultFilter: '' | 'OK' | 'NOT_OK';
+  onSelect: (factory: string, area: string) => void;
+}) {
+  const [hovered, setHovered] = useState<{
+    factory: string;
+    area: DashboardContributionDto;
+    x: number;
+    y: number;
+  } | null>(null);
+  const areaNames = [
+    ...new Set(groups.flatMap((group) => group.areas.map((area) => area.name))),
+  ].sort((a, b) => a.localeCompare(b));
+  const colorByArea = new Map(
+    areaNames.map((name, index) => [name, AREA_COLORS[index % AREA_COLORS.length]!] as const),
+  );
+  const rawMax = Math.max(0, ...groups.flatMap((group) => group.areas.map((area) => area.notOkPct)));
+  const axisMax = rawMax <= 8 ? 8 : Math.ceil(rawMax / 5) * 5;
+  const ticks = [axisMax, (axisMax * 3) / 4, axisMax / 2, axisMax / 4, 0];
+
+  return (
+    <section className="border-line bg-surface relative flex min-w-0 flex-col overflow-hidden rounded-xl border p-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-accent">
+          <svg viewBox="0 0 24 24" aria-hidden="true" className="size-5 fill-current">
+            <path d="M12 2a8 8 0 0 0-8 8c0 5.5 8 12 8 12s8-6.5 8-12a8 8 0 0 0-8-8Zm0 11a3 3 0 1 1 0-6 3 3 0 0 1 0 6Z" />
+          </svg>
+        </span>
+        <h3 className="mr-auto text-sm font-bold">Top Area NOT OK per Factory</h3>
+        {areaNames.length > 0 && (
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10px] font-medium">
+            {areaNames.map((name) => (
+              <span key={name} className="inline-flex items-center gap-1">
+                <span
+                  className="size-2 shrink-0 rounded-full"
+                  style={{ background: colorByArea.get(name) }}
+                />
+                <span>{name}</span>
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {hovered && (
+        <FloatingChartTooltip x={hovered.x} y={hovered.y}>
+          <p className="font-bold">
+            {hovered.factory} · {hovered.area.name}
+          </p>
+          <p>
+            NOT OK: {pct(hovered.area.notOkPct)} ({hovered.area.notOk}/{hovered.area.total})
+          </p>
+          <p>
+            OK: {pct(hovered.area.okPct)} ({hovered.area.ok})
+          </p>
+        </FloatingChartTooltip>
+      )}
+
+      {groups.length === 0 ? (
+        <p className="text-muted mt-3 text-sm">Belum ada data.</p>
+      ) : (
+        <div className="mt-2 flex min-w-0 items-stretch gap-1.5">
+          <div
+            aria-hidden="true"
+            className="text-muted flex h-28 shrink-0 flex-col justify-between pt-3 pb-1 text-right text-[9px] leading-none"
+          >
+            {ticks.map((tick) => (
+              <span key={tick}>{Number.isInteger(tick) ? `${tick}%` : `${tick.toFixed(1)}%`}</span>
+            ))}
+          </div>
+
+          <div className="min-w-0 flex-1 overflow-x-auto pb-1">
+            <div
+              role="list"
+              aria-label="Top Area NOT OK per Factory"
+              className="flex w-max min-w-full items-end gap-2 px-0.5"
+            >
+              {groups.map((group) => (
+                <div
+                  key={group.factory}
+                  role="listitem"
+                  className="flex shrink-0 flex-col items-center"
+                >
+                  <div className="border-line flex h-28 items-end gap-0.5 border-b px-1 pb-1">
+                    {group.areas.map((area) => {
+                      const active =
+                        selectedFactory === group.factory &&
+                        selectedArea === area.name &&
+                        resultFilter === 'NOT_OK';
+                      const color = colorByArea.get(area.name) ?? AREA_COLORS[0]!;
+                      const heightPct = axisMax > 0 ? (area.notOkPct / axisMax) * 100 : 0;
+
+                      return (
+                        <button
+                          key={`${group.factory}-${area.name}`}
+                          type="button"
+                          aria-label={`${group.factory} ${area.name} ${pct(area.notOkPct)}`}
+                          aria-pressed={active}
+                          onMouseEnter={(event) =>
+                            setHovered({
+                              factory: group.factory,
+                              area,
+                              x: event.clientX,
+                              y: event.clientY,
+                            })
+                          }
+                          onMouseMove={(event) =>
+                            setHovered({
+                              factory: group.factory,
+                              area,
+                              x: event.clientX,
+                              y: event.clientY,
+                            })
+                          }
+                          onMouseLeave={() =>
+                            setHovered((current) =>
+                              current?.factory === group.factory &&
+                              current.area.name === area.name
+                                ? null
+                                : current,
+                            )
+                          }
+                          onFocus={(event) => {
+                            const rect = event.currentTarget.getBoundingClientRect();
+                            setHovered({
+                              factory: group.factory,
+                              area,
+                              x: rect.right,
+                              y: rect.top + rect.height / 2,
+                            });
+                          }}
+                          onBlur={() =>
+                            setHovered((current) =>
+                              current?.factory === group.factory &&
+                              current.area.name === area.name
+                                ? null
+                                : current,
+                            )
+                          }
+                          onClick={() => onSelect(group.factory, area.name)}
+                          className={cn(
+                            'flex h-full w-7 shrink-0 flex-col items-center justify-end gap-0.5 rounded-sm pt-0.5 transition-colors',
+                            active ? 'bg-accent-soft ring-accent/50 ring-1' : 'hover:bg-canvas',
+                          )}
+                        >
+                          <span className="text-[9px] leading-none font-bold tracking-tight">
+                            {area.notOkPct === 0 ? '0%' : pct(area.notOkPct)}
+                          </span>
+                          <div className="bg-canvas flex h-20 w-3.5 items-end overflow-hidden rounded-t">
+                            <div
+                              className="w-full rounded-t"
+                              style={{
+                                background: color,
+                                height: area.notOkPct > 0 ? `${Math.max(heightPct, 4)}%` : '0%',
+                              }}
+                            />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <span className="mt-1 text-[10px] font-semibold">{group.factory}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <p className="text-muted mt-auto pt-2 text-[10px]">
+        Persentase NOT OK per Area di tiap Factory. Klik batang untuk lihat detail.
       </p>
     </section>
   );
@@ -192,7 +449,7 @@ function TopDefectChart({
   onShowDetail: (name: string) => void;
 }) {
   const [selectedName, setSelectedName] = useState('');
-  const checking = processes.reduce((sum, process) => sum + process.total, 0);
+  const checking = processes.reduce((sum, process) => sum + process.checkingQty, 0);
   const defectMap = new Map<string, { qty: number; checklistCount: number }>();
   for (const process of processes) {
     for (const defect of process.defects) {
@@ -208,8 +465,7 @@ function TopDefectChart({
       ...defect,
       rate: checking ? (defect.qty / checking) * 100 : 0,
     }))
-    .sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name))
-    .slice(0, 5);
+    .sort((a, b) => b.qty - a.qty || a.name.localeCompare(b.name));
   const selected = rows.find((row) => row.name === (activeDefect || selectedName)) ?? rows[0];
   const maxQty = Math.max(1, ...rows.map((row) => row.qty));
 
@@ -232,15 +488,18 @@ function TopDefectChart({
         <p className="text-muted mt-3 text-sm">Belum ada defect yang ditemukan.</p>
       ) : (
         <div className="mt-3 grid gap-3 md:grid-cols-[minmax(0,1fr)_12rem]">
-          <ol className="space-y-1">
+          <ol className="max-h-80 space-y-1 overflow-y-auto">
             {rows.map((row) => (
               <li key={row.name}>
                 <button
                   type="button"
                   aria-pressed={selected?.name === row.name}
-                  onClick={() => setSelectedName(row.name)}
+                  onClick={() => {
+                    setSelectedName(row.name);
+                    onShowDetail(row.name);
+                  }}
                   className={cn(
-                    'grid w-full grid-cols-[7rem_minmax(0,1fr)_3rem] items-center gap-2 rounded-md p-1 text-left text-xs',
+                    'grid w-full grid-cols-[7rem_minmax(0,1fr)_3.5rem] items-center gap-2 rounded-md p-1 text-left text-xs',
                     selected?.name === row.name ? 'bg-accent-soft' : 'hover:bg-canvas',
                   )}
                 >
@@ -251,7 +510,7 @@ function TopDefectChart({
                       style={{ width: `${(row.qty / maxQty) * 100}%` }}
                     />
                   </span>
-                  <span className="text-right font-semibold">{pct(row.rate)}</span>
+                  <span className="text-right font-semibold">{defectPct(row.rate)}</span>
                 </button>
               </li>
             ))}
@@ -266,7 +525,7 @@ function TopDefectChart({
                 <dt>Qty Checking</dt>
                 <dd className="font-semibold">{checking}</dd>
                 <dt>Defect Rate</dt>
-                <dd className="font-semibold">{pct(selected.rate)}</dd>
+                <dd className="font-semibold">{defectPct(selected.rate)}</dd>
               </dl>
               <button
                 type="button"
@@ -386,7 +645,7 @@ function ChecklistGroup({
   result: Result | undefined;
   defect: string | undefined;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(Boolean(defect));
   const detail = useDashboardChecklistItems(
     filters,
     { area: row.area, process: row.process, title: row.title },
@@ -462,7 +721,12 @@ function ChecklistList({
   drilldown: Exclude<Drilldown, null>;
   onClear: () => void;
 }) {
-  const result = drilldown.kind === 'result' ? drilldown.value : undefined;
+  const result =
+    drilldown.kind === 'result'
+      ? drilldown.value
+      : drilldown.kind === 'area'
+        ? drilldown.result
+        : undefined;
   const defect = drilldown.kind === 'defect' ? drilldown.value : undefined;
   const checklists = useDashboardChecklists(filters, result, defect);
   const scope =
@@ -470,7 +734,11 @@ function ChecklistList({
       ? `Process ${drilldown.value === 'OK' ? 'OK' : 'NOT OK'}`
       : drilldown.kind === 'defect'
         ? `Defect ${drilldown.value}`
-        : `${drilldown.kind === 'factory' ? 'Factory' : 'Area'} ${drilldown.value}`;
+        : drilldown.kind === 'area' && drilldown.factory && drilldown.result === 'NOT_OK'
+          ? `${drilldown.factory} · ${drilldown.value} · NOT OK`
+          : drilldown.kind === 'area' && drilldown.result === 'NOT_OK'
+            ? `Area ${drilldown.value} · NOT OK`
+            : `${drilldown.kind === 'factory' ? 'Factory' : 'Area'} ${drilldown.value}`;
 
   return (
     <section className="space-y-3">
@@ -495,7 +763,13 @@ function ChecklistList({
       {checklists.data && checklists.data.length > 0 && (
         <ul className="space-y-2">
           {checklists.data.map((row) => (
-            <ChecklistGroup key={`${row.area}-${row.process}-${row.title}`} row={row} filters={filters} result={result} defect={defect} />
+            <ChecklistGroup
+              key={`${row.area}-${row.process}-${row.title}-${defect ?? ''}`}
+              row={row}
+              filters={filters}
+              result={result}
+              defect={defect}
+            />
           ))}
         </ul>
       )}
@@ -512,30 +786,68 @@ export function DashboardViewPage() {
     area: '',
     cell: '',
     rqc: '',
+    result: '',
   });
   const [drilldown, setDrilldown] = useState<Drilldown>(null);
   const overview = useOverview(filters);
   const data = overview.data;
+  const factoryOptions = [...new Set([...(data?.factories ?? []), ...(filters.factory ? [filters.factory] : [])])];
+  const cellOptions = [...new Set([
+    ...(data?.cellOptions ?? []),
+    ...(filters.cell ? [Number(filters.cell)] : []),
+  ])].sort((a, b) => a - b);
+  const areaOptions = [...new Set([...(data?.areaOptions ?? []), ...(filters.area ? [filters.area] : [])])];
+  const rqcOptions = [...(data?.rqcOptions ?? [])];
+  if (filters.rqc && !rqcOptions.some((item) => item.nik === filters.rqc)) {
+    rqcOptions.push({ nik: filters.rqc, name: filters.rqc });
+  }
+  const activeFilters = [
+    ...(filters.from || filters.to
+      ? [`Tanggal: ${filters.from || data?.from || ''} – ${filters.to || data?.to || ''}`]
+      : []),
+    ...(filters.factory ? [`Factory: ${filters.factory}`] : []),
+    ...(filters.cell ? [`Cell ${String(filters.cell).padStart(2, '0')}`] : []),
+    ...(filters.area ? [`Area: ${filters.area}`] : []),
+    ...(filters.rqc
+      ? [`RQC: ${data?.rqcOptions.find((item) => item.nik === filters.rqc)?.name ?? filters.rqc}`]
+      : []),
+    ...(filters.result ? [`Hasil: ${filters.result === 'NOT_OK' ? 'NOT OK' : 'OK'}`] : []),
+  ];
 
   const selectResult = (value: Result) => {
-    if (drilldown?.kind === 'result' && drilldown.value === value) {
-      setDrilldown(null);
-      return;
-    }
-    setFilters({ ...filters, factory: '', area: '' });
-    setDrilldown({ kind: 'result', value });
+    const selected = filters.result === value ? '' : value;
+    setFilters((current) => ({ ...current, result: selected }));
+    setDrilldown(
+      selected
+        ? { kind: 'result', value: selected }
+        : drilldown?.kind === 'result'
+          ? null
+          : drilldown,
+    );
   };
 
   const selectFactory = (factory: string) => {
     const selected = filters.factory === factory ? '' : factory;
-    setFilters({ ...filters, factory: selected, area: '' });
+    setFilters((current) => ({ ...current, factory: selected }));
     setDrilldown(selected ? { kind: 'factory', value: selected } : null);
   };
 
   const selectArea = (area: string) => {
     const selected = filters.area === area ? '' : area;
-    setFilters({ ...filters, factory: '', area: selected });
+    setFilters((current) => ({ ...current, area: selected }));
     setDrilldown(selected ? { kind: 'area', value: selected } : null);
+  };
+
+  const selectTopAreaByFactory = (factory: string, area: string) => {
+    const togglingOff =
+      filters.factory === factory && filters.area === area && filters.result === 'NOT_OK';
+    if (togglingOff) {
+      setFilters((current) => ({ ...current, factory: '', area: '', result: '' }));
+      setDrilldown(null);
+      return;
+    }
+    setFilters((current) => ({ ...current, factory, area, result: 'NOT_OK' }));
+    setDrilldown({ kind: 'area', value: area, factory, result: 'NOT_OK' });
   };
 
   const selectDefect = (defect: string) =>
@@ -543,19 +855,54 @@ export function DashboardViewPage() {
       kind: 'defect',
       value: defect,
       ...(drilldown?.kind === 'factory' || drilldown?.kind === 'area'
-        ? { parent: { kind: drilldown.kind, value: drilldown.value } }
+        ? {
+            parent: {
+              kind: drilldown.kind,
+              value: drilldown.value,
+              ...(drilldown.kind === 'area' && drilldown.factory
+                ? { factory: drilldown.factory }
+                : {}),
+              ...(drilldown.kind === 'area' && drilldown.result
+                ? { result: drilldown.result }
+                : {}),
+            },
+          }
         : {}),
     });
 
   const clearDrilldown = () => {
-    if (drilldown?.kind === 'factory') setFilters({ ...filters, factory: '' });
-    if (drilldown?.kind === 'area') setFilters({ ...filters, area: '' });
-    if (drilldown?.kind === 'defect' && drilldown.parent?.kind === 'factory') {
-      setFilters({ ...filters, factory: '' });
-    }
-    if (drilldown?.kind === 'defect' && drilldown.parent?.kind === 'area') {
-      setFilters({ ...filters, area: '' });
-    }
+    setFilters((current) => {
+      if (drilldown?.kind === 'result') return { ...current, result: '' };
+      if (drilldown?.kind === 'factory') return { ...current, factory: '' };
+      if (drilldown?.kind === 'area') {
+        return {
+          ...current,
+          area: '',
+          ...(drilldown.factory ? { factory: '' } : {}),
+          ...(drilldown.result ? { result: '' } : {}),
+        };
+      }
+      if (
+        drilldown?.kind === 'defect' &&
+        drilldown.parent?.kind === 'factory' &&
+        current.factory === drilldown.parent.value
+      ) {
+        return { ...current, factory: '' };
+      }
+      if (
+        drilldown?.kind === 'defect' &&
+        drilldown.parent?.kind === 'area' &&
+        current.area === drilldown.parent.value
+      ) {
+        return {
+          ...current,
+          area: '',
+          ...(drilldown.parent.factory ? { factory: '' } : {}),
+          ...(drilldown.parent.result ? { result: '' } : {}),
+        };
+      }
+      return current;
+    });
     setDrilldown(null);
   };
 
@@ -580,7 +927,7 @@ export function DashboardViewPage() {
         </div>
       </header>
 
-      <main className="bg-canvas relative mx-auto -mt-3 min-h-dvh max-w-3xl space-y-4 rounded-t-2xl px-4 pt-5 pb-16">
+      <main className="bg-canvas relative mx-auto -mt-3 min-h-dvh max-w-3xl space-y-4 overflow-x-hidden rounded-t-2xl px-4 pt-5 pb-16">
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label htmlFor="from" className={labelClass}>
@@ -589,10 +936,12 @@ export function DashboardViewPage() {
             <input
               id="from"
               type="date"
-              className={inputClass}
+              className={cn(inputClass, filters.from && 'border-accent ring-1 ring-accent/30')}
               value={filters.from || data?.from || ''}
               max={filters.to || data?.to}
-              onChange={(event) => setFilters({ ...filters, from: event.target.value })}
+              onChange={(event) =>
+                setFilters((current) => ({ ...current, from: event.target.value }))
+              }
             />
           </div>
           <div>
@@ -602,10 +951,12 @@ export function DashboardViewPage() {
             <input
               id="to"
               type="date"
-              className={inputClass}
+              className={cn(inputClass, filters.to && 'border-accent ring-1 ring-accent/30')}
               value={filters.to || data?.to || ''}
               min={filters.from || data?.from}
-              onChange={(event) => setFilters({ ...filters, to: event.target.value })}
+              onChange={(event) =>
+                setFilters((current) => ({ ...current, to: event.target.value }))
+              }
             />
           </div>
           <div>
@@ -614,16 +965,15 @@ export function DashboardViewPage() {
             </label>
             <select
               id="factory"
-              className={inputClass}
+              className={cn(
+                inputClass,
+                filters.factory && 'border-accent ring-1 ring-accent/30',
+              )}
               value={filters.factory}
-              onChange={(event) => {
-                const factory = event.target.value;
-                setFilters({ ...filters, factory, area: '' });
-                setDrilldown(factory ? { kind: 'factory', value: factory } : null);
-              }}
+              onChange={(event) => selectFactory(event.target.value)}
             >
               <option value="">Semua Factory</option>
-              {data?.factories.map((name) => (
+              {factoryOptions.map((name) => (
                 <option key={name} value={name}>
                   {name}
                 </option>
@@ -636,12 +986,14 @@ export function DashboardViewPage() {
             </label>
             <select
               id="cell"
-              className={inputClass}
+              className={cn(inputClass, filters.cell && 'border-accent ring-1 ring-accent/30')}
               value={filters.cell}
-              onChange={(event) => setFilters({ ...filters, cell: event.target.value })}
+              onChange={(event) =>
+                setFilters((current) => ({ ...current, cell: event.target.value }))
+              }
             >
               <option value="">Semua Cell</option>
-              {data?.cellOptions.map((number) => (
+              {cellOptions.map((number) => (
                 <option key={number} value={number}>
                   {`Cell ${String(number).padStart(2, '0')}`}
                 </option>
@@ -654,16 +1006,12 @@ export function DashboardViewPage() {
             </label>
             <select
               id="area"
-              className={inputClass}
+              className={cn(inputClass, filters.area && 'border-accent ring-1 ring-accent/30')}
               value={filters.area}
-              onChange={(event) => {
-                const area = event.target.value;
-                setFilters({ ...filters, factory: '', area });
-                setDrilldown(area ? { kind: 'area', value: area } : null);
-              }}
+              onChange={(event) => selectArea(event.target.value)}
             >
               <option value="">Semua Area</option>
-              {data?.areas.map(({ name }) => (
+              {areaOptions.map((name) => (
                 <option key={name} value={name}>
                   {name}
                 </option>
@@ -676,12 +1024,14 @@ export function DashboardViewPage() {
             </label>
             <select
               id="rqc"
-              className={inputClass}
+              className={cn(inputClass, filters.rqc && 'border-accent ring-1 ring-accent/30')}
               value={filters.rqc}
-              onChange={(event) => setFilters({ ...filters, rqc: event.target.value })}
+              onChange={(event) =>
+                setFilters((current) => ({ ...current, rqc: event.target.value }))
+              }
             >
               <option value="">Semua RQC</option>
-              {data?.rqcOptions.map((rqc) => (
+              {rqcOptions.map((rqc) => (
                 <option key={rqc.nik} value={rqc.nik}>
                   {rqc.name} ({rqc.nik})
                 </option>
@@ -689,6 +1039,23 @@ export function DashboardViewPage() {
             </select>
           </div>
         </div>
+
+        {activeFilters.length > 0 && (
+          <div
+            aria-label="Filter aktif"
+            className="bg-accent-soft flex flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-xs"
+          >
+            <span className="text-accent font-bold">Filter aktif:</span>
+            {activeFilters.map((filter) => (
+              <span
+                key={filter}
+                className="border-accent/30 bg-surface rounded-full border px-2 py-1 font-medium"
+              >
+                {filter}
+              </span>
+            ))}
+          </div>
+        )}
 
         {overview.error && (
           <p role="alert" className="bg-fail-soft text-fail rounded-lg px-3 py-2 text-sm">
@@ -703,29 +1070,29 @@ export function DashboardViewPage() {
               <SummaryCard
                 result="OK"
                 counts={data.summary}
-                active={drilldown?.kind === 'result' && drilldown.value === 'OK'}
+                active={filters.result === 'OK'}
                 onClick={() => selectResult('OK')}
               />
               <SummaryCard
                 result="NOT_OK"
                 counts={data.summary}
-                active={drilldown?.kind === 'result' && drilldown.value === 'NOT_OK'}
+                active={filters.result === 'NOT_OK'}
                 onClick={() => selectResult('NOT_OK')}
               />
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
-              <DistributionChart
-                title="Top Factory"
+              <TopFactoryChart
                 rows={data.factoryContributions}
-                selected={drilldown?.kind === 'factory' ? drilldown.value : ''}
+                selected={filters.factory}
                 onSelect={selectFactory}
               />
-              <DistributionChart
-                title="Top Area"
-                rows={data.areaContributions}
-                selected={drilldown?.kind === 'area' ? drilldown.value : ''}
-                onSelect={selectArea}
+              <TopAreaByFactoryChart
+                groups={data.factoryAreas ?? []}
+                selectedFactory={filters.factory}
+                selectedArea={filters.area}
+                resultFilter={filters.result}
+                onSelect={selectTopAreaByFactory}
               />
             </div>
 
@@ -746,17 +1113,12 @@ export function DashboardViewPage() {
             <details className="text-muted text-xs">
               <summary className="cursor-pointer">Rumus perhitungan</summary>
               <ul className="mt-2 list-disc space-y-1 pl-5">
-                <li>
-                  Kontribusi input = total checklist input kategori / total checklist input × 100%.
-                </li>
-                <li>
-                  Kontribusi Factory dihitung dari jumlah Cell checklist terkirim; Area dihitung dari
-                  jumlah point checklist yang diinput.
-                </li>
                 <li>OK % = OK / (OK + Not OK) × 100%</li>
                 <li>Not OK % = Not OK / (OK + Not OK) × 100%</li>
-                <li>Qty Checking mengikuti jumlah point checklist yang dinilai.</li>
-                <li>Hanya Cell yang sudah dikirim; point NA tidak dihitung.</li>
+                <li>Top Factory menampilkan persentase OK dan Not OK per Factory.</li>
+                <li>Top Area NOT OK per Factory menampilkan persentase Not OK per Area di tiap Factory.</li>
+                <li>Defect Rate = Qty Defect / Qty Checking Validasi (10 pcs/prs per point validasi) × 100%.</li>
+                <li>Point NA tidak masuk perhitungan persentase OK/Not OK.</li>
               </ul>
             </details>
           </>

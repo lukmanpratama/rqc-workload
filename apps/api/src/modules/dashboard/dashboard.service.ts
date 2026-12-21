@@ -6,6 +6,7 @@ import type {
   DashboardChecklistSummaryDto,
   DashboardChecklistRowDto,
   DashboardCounts,
+  DashboardFactoryAreaDto,
   DashboardFindingDto,
   DashboardOverviewDto,
   DashboardContributionDto,
@@ -47,7 +48,7 @@ import {
 } from '../../database/schema/index.js';
 import { FileStorageService } from '../file-storage/file-storage.service.js';
 
-const DEFAULT_RANGE_DAYS = 30;
+const VALIDATION_SAMPLE_PCS = 10;
 const NO_PROCESS = 'Lainnya';
 
 const pct = (part: number, total: number) =>
@@ -78,11 +79,7 @@ export class DashboardService {
 
   private range(query: DashboardQuery): { from: string; to: string } {
     const to = query.to ?? this.today();
-    const from =
-      query.from ??
-      new Date(new Date(`${to}T00:00:00Z`).getTime() - (DEFAULT_RANGE_DAYS - 1) * 86_400_000)
-        .toISOString()
-        .slice(0, 10);
+    const from = query.from ?? to;
     return { from, to };
   }
 
@@ -95,6 +92,7 @@ export class DashboardService {
       ...(query.area ? [eq(checklistItems.area, query.area)] : []),
       ...(query.cell ? [eq(cells.number, query.cell)] : []),
       ...(query.rqc ? [eq(users.nik, query.rqc)] : []),
+      ...(query.result ? [eq(checklistItems.result, query.result)] : []),
     ];
   }
 
@@ -106,6 +104,7 @@ export class DashboardService {
         title: checklistItems.title,
         area: checklistItems.area,
         process: checklistItems.process,
+        type: checklistItems.type,
         result: checklistItems.result,
         factory: sql<string>`${factories.name}`.as('factory'),
         cell: cells.number,
@@ -132,6 +131,26 @@ export class DashboardService {
     return rows.map((row) => row.cell);
   }
 
+  private async factoryOptions(query: DashboardQuery, from: string, to: string): Promise<string[]> {
+    const s = this.scoped({ ...query, factory: undefined }, from, to);
+    const rows = await this.db
+      .select({ name: s.factory })
+      .from(s)
+      .groupBy(s.factory)
+      .orderBy(asc(s.factory));
+    return rows.map((row) => row.name);
+  }
+
+  private async areaOptions(query: DashboardQuery, from: string, to: string): Promise<string[]> {
+    const s = this.scoped({ ...query, area: undefined }, from, to);
+    const rows = await this.db
+      .select({ name: s.area })
+      .from(s)
+      .groupBy(s.area)
+      .orderBy(asc(s.area));
+    return rows.map((row) => row.name);
+  }
+
   private async rqcOptions(query: DashboardQuery, from: string, to: string) {
     const s = this.scoped({ ...query, rqc: undefined }, from, to);
     return this.db
@@ -147,14 +166,24 @@ export class DashboardService {
     to: string,
   ): Promise<{ processDetails: DashboardProcessDetailDto[] }> {
     const s = this.scoped(query, from, to);
+    const validationScope = this.scoped({ ...query, result: undefined }, from, to);
     const ok = sql<number>`count(*) filter (where ${s.result} = 'OK')`.mapWith(Number);
     const notOk = sql<number>`count(*) filter (where ${s.result} = 'NOT_OK')`.mapWith(Number);
-    const [processRows, defectRows] = await Promise.all([
+    const [processRows, validationRows, defectRows] = await Promise.all([
       this.db
         .select({ area: s.area, process: s.process, ok, notOk })
         .from(s)
         .groupBy(s.area, s.process)
         .orderBy(asc(s.area), asc(s.process)),
+      this.db
+        .select({
+          area: validationScope.area,
+          process: validationScope.process,
+          validationCount: count(),
+        })
+        .from(validationScope)
+        .where(eq(validationScope.type, 'VALIDATION'))
+        .groupBy(validationScope.area, validationScope.process),
       this.db
         .select({
           area: s.area,
@@ -165,7 +194,7 @@ export class DashboardService {
         })
         .from(s)
         .innerJoin(validationFindings, eq(validationFindings.checklistItemId, s.itemId))
-        .where(eq(s.result, 'NOT_OK'))
+        .where(and(eq(s.result, 'NOT_OK'), sql`trim(${validationFindings.defectName}) <> ''`))
         .groupBy(s.area, s.process, validationFindings.defectName)
         .orderBy(asc(s.area), asc(s.process), asc(validationFindings.defectName)),
     ]);
@@ -181,44 +210,52 @@ export class DashboardService {
       });
       defectsByProcess.set(key, defects);
     }
+    const checkingByProcess = new Map<string, number>();
+    for (const row of validationRows) {
+      const process = row.process || NO_PROCESS;
+      const key = `${row.area}\u0000${process}`;
+      checkingByProcess.set(
+        key,
+        (checkingByProcess.get(key) ?? 0) + Number(row.validationCount) * VALIDATION_SAMPLE_PCS,
+      );
+    }
+
+    const detailMap = new Map<
+      string,
+      { area: string; process: string; ok: number; notOk: number }
+    >();
+    for (const row of processRows) {
+      const process = row.process || NO_PROCESS;
+      const key = `${row.area}\u0000${process}`;
+      const existing = detailMap.get(key) ?? {
+        area: row.area,
+        process,
+        ok: 0,
+        notOk: 0,
+      };
+      existing.ok += row.ok;
+      existing.notOk += row.notOk;
+      detailMap.set(key, existing);
+    }
+    for (const row of validationRows) {
+      const process = row.process || NO_PROCESS;
+      const key = `${row.area}\u0000${process}`;
+      if (!detailMap.has(key)) {
+        detailMap.set(key, { area: row.area, process, ok: 0, notOk: 0 });
+      }
+    }
 
     return {
-      processDetails: processRows.map((row) => {
-        const process = row.process || NO_PROCESS;
-        return {
+      processDetails: [...detailMap.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([key, row]) => ({
           area: row.area,
-          process,
+          process: row.process,
           ...toCounts(row.ok, row.notOk),
-          defects: defectsByProcess.get(`${row.area}\u0000${process}`) ?? [],
-        };
-      }),
+          checkingQty: checkingByProcess.get(key) ?? 0,
+          defects: defectsByProcess.get(key) ?? [],
+        })),
     };
-  }
-
-  private inputScoped(query: DashboardQuery, from: string, to: string) {
-    return this.db
-      .select({
-        cellCheckId: dailyCellChecks.id,
-        factory: factories.name,
-        area: checklistItems.area,
-      })
-      .from(dailyCellChecks)
-      .innerJoin(dailyChecklists, eq(dailyChecklists.id, dailyCellChecks.dailyChecklistId))
-      .innerJoin(users, eq(users.id, dailyChecklists.userId))
-      .innerJoin(cells, eq(cells.id, dailyCellChecks.cellId))
-      .innerJoin(factories, eq(factories.id, cells.factoryId))
-      .innerJoin(checklistItems, eq(checklistItems.dailyCellCheckId, dailyCellChecks.id))
-      .where(
-        and(
-          gte(dailyChecklists.checklistDate, from),
-          lte(dailyChecklists.checklistDate, to),
-          query.factory ? eq(factories.name, query.factory) : undefined,
-          query.area ? eq(checklistItems.area, query.area) : undefined,
-          query.cell ? eq(cells.number, query.cell) : undefined,
-          query.rqc ? eq(users.nik, query.rqc) : undefined,
-        ),
-      )
-      .as('input_scoped');
   }
 
   private async contributions(
@@ -228,39 +265,80 @@ export class DashboardService {
   ): Promise<{
     factoryContributions: DashboardContributionDto[];
     areaContributions: DashboardContributionDto[];
+    factoryAreas: DashboardFactoryAreaDto[];
   }> {
-    const input = this.inputScoped(query, from, to);
-    const [factoryRows, areaRows] = await Promise.all([
+    const s = this.scoped({ ...query, result: undefined }, from, to);
+    const ok = sql<number>`count(*) filter (where ${s.result} = 'OK')`.mapWith(Number);
+    const notOk = sql<number>`count(*) filter (where ${s.result} = 'NOT_OK')`.mapWith(Number);
+    const [factoryRows, areaRows, factoryAreaRows] = await Promise.all([
       this.db
         .select({
-          name: input.factory,
-          count: sql<number>`count(distinct ${input.cellCheckId})`.mapWith(Number),
+          name: s.factory,
+          ok,
+          notOk,
         })
-        .from(input)
-        .groupBy(input.factory)
-        .orderBy(asc(input.factory)),
+        .from(s)
+        .groupBy(s.factory)
+        .orderBy(asc(s.factory)),
       this.db
         .select({
-          name: input.area,
-          count: sql<number>`count(*)`.mapWith(Number),
+          name: s.area,
+          ok,
+          notOk,
         })
-        .from(input)
-        .groupBy(input.area)
-        .orderBy(asc(input.area)),
+        .from(s)
+        .groupBy(s.area)
+        .orderBy(asc(s.area)),
+      this.db
+        .select({
+          factory: s.factory,
+          area: s.area,
+          ok,
+          notOk,
+        })
+        .from(s)
+        .groupBy(s.factory, s.area)
+        .orderBy(asc(s.factory), asc(s.area)),
     ]);
-    const toContribution = (
-      rows: { name: string; count: number }[],
-    ): DashboardContributionDto[] => {
-      const total = rows.reduce((sum, row) => sum + row.count, 0);
-      return rows.map((row) => ({
-        ...row,
-        percentage: pct(row.count, total),
-      }));
+
+    const toMetricRow = (
+      row: { name: string; ok: number; notOk: number },
+      totalInput: number,
+    ): DashboardContributionDto => {
+      const counts = toCounts(row.ok, row.notOk);
+      return {
+        name: row.name,
+        count: counts.total,
+        percentage: pct(counts.total, totalInput),
+        ...counts,
+      };
     };
 
+    const totalFactory = factoryRows.reduce((sum, row) => sum + row.ok + row.notOk, 0);
+    const totalArea = areaRows.reduce((sum, row) => sum + row.ok + row.notOk, 0);
+
+    const areasByFactory = new Map<string, DashboardContributionDto[]>();
+    for (const row of factoryAreaRows) {
+      const list = areasByFactory.get(row.factory) ?? [];
+      list.push(toMetricRow({ name: row.area, ok: row.ok, notOk: row.notOk }, totalArea));
+      areasByFactory.set(row.factory, list);
+    }
+
+    const factoryAreas: DashboardFactoryAreaDto[] = [...areasByFactory.entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([factory, areas]) => ({
+        factory,
+        areas: areas.sort(
+          (a, b) => b.notOkPct - a.notOkPct || b.notOk - a.notOk || a.name.localeCompare(b.name),
+        ),
+      }));
+
     return {
-      factoryContributions: toContribution(factoryRows),
-      areaContributions: toContribution(areaRows),
+      factoryContributions: factoryRows.map((row) => toMetricRow(row, totalFactory)),
+      areaContributions: areaRows
+        .map((row) => toMetricRow(row, totalArea))
+        .sort((a, b) => b.notOkPct - a.notOkPct || b.notOk - a.notOk || a.name.localeCompare(b.name)),
+      factoryAreas,
     };
   }
 
@@ -337,30 +415,62 @@ export class DashboardService {
         return { name: areaName, ...toCounts(areaOk, areaNotOk), processes: processList };
       });
 
-    const factoryRows = await this.db
-      .select({ name: factories.name })
-      .from(factories)
-      .orderBy(asc(factories.name));
-
-    const [cellOptions, rqcOptions, distributions, contributions] = await Promise.all([
+    const [
+      summaryRows,
+      factoryOptions,
+      cellOptions,
+      areaOptions,
+      rqcOptions,
+      distributions,
+      contributions,
+    ] = await Promise.all([
+      query.result
+        ? this.db
+            .select({
+              result: checklistItems.result,
+              count: count(),
+            })
+            .from(checklistItems)
+            .innerJoin(dailyCellChecks, eq(dailyCellChecks.id, checklistItems.dailyCellCheckId))
+            .innerJoin(dailyChecklists, eq(dailyChecklists.id, dailyCellChecks.dailyChecklistId))
+            .innerJoin(users, eq(users.id, dailyChecklists.userId))
+            .innerJoin(cells, eq(cells.id, dailyCellChecks.cellId))
+            .innerJoin(factories, eq(factories.id, cells.factoryId))
+            .where(and(...this.filters({ ...query, result: undefined }, from, to)))
+            .groupBy(checklistItems.result)
+        : Promise.resolve(null),
+      this.factoryOptions(query, from, to),
       this.cellOptions(query, from, to),
+      this.areaOptions(query, from, to),
       this.rqcOptions(query, from, to),
       this.distributions(query, from, to),
       this.contributions(query, from, to),
     ]);
 
+    let summaryOk = summaryRows ? 0 : totalOk;
+    let summaryNotOk = summaryRows ? 0 : totalNotOk;
+    if (summaryRows) {
+      for (const row of summaryRows) {
+        if (row.result === 'OK') summaryOk += Number(row.count);
+        else if (row.result === 'NOT_OK') summaryNotOk += Number(row.count);
+      }
+    }
+
     return {
       from,
       to,
       factory: query.factory ?? '',
+      area: query.area ?? '',
       cell: query.cell ? String(query.cell) : '',
       rqc: query.rqc ?? '',
-      factories: factoryRows.map((row) => row.name),
+      result: query.result ?? '',
+      factories: factoryOptions,
       cellOptions,
+      areaOptions,
       rqcOptions,
       ...distributions,
       ...contributions,
-      summary: toCounts(totalOk, totalNotOk),
+      summary: toCounts(summaryOk, summaryNotOk),
       areas: areaList,
     };
   }
@@ -381,6 +491,7 @@ export class DashboardService {
       query.area ? eq(checklistItems.area, query.area) : undefined,
       query.cell ? eq(cells.number, query.cell) : undefined,
       query.rqc ? eq(users.nik, query.rqc) : undefined,
+      query.result ? eq(checklistItems.result, query.result) : undefined,
       defectItems ? inArray(checklistItems.id, defectItems) : undefined,
     );
     const tally = (result: 'OK' | 'NOT_OK' | 'NA') =>

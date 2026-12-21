@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Format tanggal YYYY-MM-DD');
 
-/** Tanpa from/to, server memakai 30 hari terakhir. */
+/** Tanpa from/to, server memakai tanggal hari ini. */
 export const dashboardQuerySchema = z.object({
   from: isoDate.optional(),
   to: isoDate.optional(),
@@ -12,6 +12,7 @@ export const dashboardQuerySchema = z.object({
   cell: z.coerce.number().int().min(1).max(999).optional(),
   /** NIK RQC. */
   rqc: z.string().trim().max(30).optional(),
+  result: z.enum(['OK', 'NOT_OK']).optional(),
 });
 
 export type DashboardQuery = z.infer<typeof dashboardQuerySchema>;

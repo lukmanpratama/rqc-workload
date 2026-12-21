@@ -3,14 +3,23 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({
+  listToday: vi.fn(),
   lookup: vi.fn(),
   createSession: vi.fn(),
   startSlot: vi.fn(),
+  saveSlotDraft: vi.fn(),
   submitSlot: vi.fn(),
   addPhoto: vi.fn(),
 }));
 
 vi.mock('./md-calibration-api', () => ({ mdCalibrationApi: api }));
+vi.mock('./qr-scanner', () => ({
+  QrScanner: ({ onClose }: { onClose: () => void }) => (
+    <div data-testid="qr-scanner">
+      <button type="button" onClick={onClose}>Tutup pemindai</button>
+    </div>
+  ),
+}));
 
 import { MdCalibrationPage } from './md-calibration-page';
 
@@ -19,13 +28,13 @@ const machine = {
   serialNumber: 'SN-001',
   qrCode: 'SN-001',
   typeMesin: 'MD-01',
-  areaCalibration: null,
+  areaCalibration: 'Assembly',
   fileCertification: null,
   image: null,
   barcode: null,
   barcodeViewReport: null,
-  factory: null,
-  cell: null,
+  factory: 'Factory 1',
+  cell: 'Cell 01',
   building: null,
 };
 
@@ -56,6 +65,10 @@ function renderPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
+  if (!api.listToday.getMockImplementation()) api.listToday.mockResolvedValue([]);
+  if (!api.saveSlotDraft.getMockImplementation()) {
+    api.saveSlotDraft.mockResolvedValue(session('IN_PROGRESS'));
+  }
   render(
     <QueryClientProvider client={client}>
       <MdCalibrationPage />
@@ -65,14 +78,39 @@ function renderPage() {
 
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
+  vi.resetAllMocks();
 });
 
 describe('MD Calibration schedule', () => {
-  it('creates the daily schedule and starts a checklist when its hour is selected', async () => {
+  it('restores scanned machines and their saved calibration schedule on page entry', async () => {
+    api.listToday.mockResolvedValue([{ machine, session: session('IN_PROGRESS') }]);
+
+    renderPage();
+
+    expect(
+      await screen.findByRole('button', { name: /Factory 1 · Assembly · Cell 01/ }),
+    ).toBeTruthy();
+    expect(await screen.findByText(/17 Desember 2026/)).toBeTruthy();
+    expect(api.listToday).toHaveBeenCalledOnce();
+  });
+
+  it('keeps NOT_STARTED until a point button is clicked, removes Simpan checklist, and sums daily points', async () => {
+    const twoSlotSession = {
+      id: 'session-1',
+      date: '2026-12-17',
+      slots: [
+        session('NOT_STARTED').slots[0]!,
+        {
+          ...session('NOT_STARTED').slots[0]!,
+          id: 'slot-2',
+          number: 2,
+          startTime: '08:00',
+          endTime: '09:00',
+        },
+      ],
+    };
     api.lookup.mockResolvedValue({ machine, session: null });
-    api.createSession.mockResolvedValue(session('NOT_STARTED'));
-    api.startSlot.mockResolvedValue(session('IN_PROGRESS'));
+    api.createSession.mockResolvedValue(twoSlotSession);
 
     renderPage();
     fireEvent.change(screen.getByLabelText('Serial number mesin'), {
@@ -82,16 +120,28 @@ describe('MD Calibration schedule', () => {
 
     expect(await screen.findByText(/17 Desember 2026/)).toBeTruthy();
     expect(api.createSession).toHaveBeenCalledWith(machine.id);
-    expect(screen.queryByText('Mulai kalibrasi')).toBeNull();
-    expect(screen.queryByText('Mulai Kalibrasi Hari Ini')).toBeNull();
+    expect(screen.getByText('0 / 10 point')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: /07:00 – 08:00/ }));
-    await waitFor(() => expect(api.startSlot).toHaveBeenCalledWith('slot-1'));
+    expect(api.startSlot).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Simpan checklist' })).toBeNull();
+    expect(screen.getAllByText('Belum dimulai')).toHaveLength(2);
     expect(await screen.findByText(/CONDITIONAL MACHINE/)).toBeTruthy();
+
+    const passButtons = screen.getAllByRole('button', { name: 'PASS' });
+    fireEvent.click(passButtons[0]!);
+
+    expect(screen.getByText('1 / 10 point')).toBeTruthy();
+    expect(screen.getByText('1 / 5 point')).toBeTruthy();
+    expect(screen.getByText('In Progress')).toBeTruthy();
+    await waitFor(() =>
+      expect(api.saveSlotDraft).toHaveBeenCalledWith('slot-1', { acrylic: 'PASS' }),
+    );
   });
 
   it('shows remarks and photo upload only for Conditional Machine NOT OK', async () => {
     api.lookup.mockResolvedValue({ machine, session: session('IN_PROGRESS') });
+    api.saveSlotDraft.mockImplementation(async () => session('IN_PROGRESS'));
     renderPage();
     fireEvent.change(screen.getByLabelText('Serial number mesin'), {
       target: { value: machine.serialNumber },
@@ -102,12 +152,50 @@ describe('MD Calibration schedule', () => {
     fireEvent.click(screen.getByRole('button', { name: /07:00 – 08:00/ }));
     fireEvent.click(screen.getByRole('button', { name: 'NOT OK' }));
 
-    expect(screen.getByRole('textbox', { name: /Remarks/ })).toBeTruthy();
+    const remarks = screen.getByRole('textbox', { name: /Remarks/ });
+    expect(remarks.className.split(' ')).toContain('text-base');
     expect(screen.getByText('Foto checklist (opsional)')).toBeTruthy();
+    await waitFor(() =>
+      expect(api.saveSlotDraft).toHaveBeenCalledWith('slot-1', {
+        conditionalMachine: 'NOT_OK',
+      }),
+    );
 
     fireEvent.click(screen.getByRole('button', { name: 'OK' }));
     expect(screen.queryByRole('textbox', { name: /Remarks/ })).toBeNull();
     expect(screen.queryByText('Foto checklist (opsional)')).toBeNull();
+  });
+
+  it('updates live progress ring count and persists draft answers on each point click', async () => {
+    const updatedSession = {
+      ...session('IN_PROGRESS'),
+      slots: [
+        {
+          ...session('IN_PROGRESS').slots[0]!,
+          acrylic: 'PASS' as const,
+        },
+      ],
+    };
+    api.lookup.mockResolvedValue({ machine, session: session('IN_PROGRESS') });
+    api.saveSlotDraft.mockResolvedValue(updatedSession);
+
+    renderPage();
+    fireEvent.change(screen.getByLabelText('Serial number mesin'), {
+      target: { value: machine.serialNumber },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Cari' }));
+
+    expect(await screen.findByText(/17 Desember 2026/)).toBeTruthy();
+    expect(screen.getAllByText('0 / 5 point')).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole('button', { name: /07:00 – 08:00/ }));
+    const passButtons = screen.getAllByRole('button', { name: 'PASS' });
+    fireEvent.click(passButtons[0]!);
+
+    expect(screen.getAllByText('1 / 5 point')).toHaveLength(2);
+    await waitFor(() =>
+      expect(api.saveSlotDraft).toHaveBeenCalledWith('slot-1', { acrylic: 'PASS' }),
+    );
   });
 
   it('adds another scanned machine as a selectable tab and removes the selected one', async () => {
@@ -116,6 +204,9 @@ describe('MD Calibration schedule', () => {
       id: 'machine-2',
       serialNumber: 'SN-002',
       qrCode: 'SN-002',
+      factory: 'Factory 2',
+      areaCalibration: 'Sewing',
+      cell: 'Cell 02',
     };
     api.lookup
       .mockResolvedValueOnce({ machine, session: session('IN_PROGRESS') })
@@ -126,17 +217,28 @@ describe('MD Calibration schedule', () => {
       target: { value: machine.serialNumber },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Cari' }));
-    expect(await screen.findByRole('button', { name: /SN-001/ })).toBeTruthy();
+    expect(
+      await screen.findByRole('button', { name: /Factory 1 · Assembly · Cell 01/ }),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '+ Scan Mesin' }));
+    const scanner = await screen.findByTestId('qr-scanner');
+    const machineHeading = screen.getByRole('heading', { name: 'Informasi Mesin' });
+    expect(
+      scanner.compareDocumentPosition(machineHeading) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText('Serial number mesin'), {
       target: { value: secondMachine.serialNumber },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Cari' }));
 
-    expect(await screen.findByRole('button', { name: /SN-002/ })).toBeTruthy();
+    expect(
+      await screen.findByRole('button', { name: /Factory 2 · Sewing · Cell 02/ }),
+    ).toBeTruthy();
     expect(screen.getByText('0 / 2 Mesin selesai')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Hapus Mesin' }));
-    expect(screen.queryByRole('button', { name: /SN-002/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Factory 2 · Sewing · Cell 02/ })).toBeNull();
     expect(screen.getByText('0 / 1 Mesin selesai')).toBeTruthy();
   });
 });
