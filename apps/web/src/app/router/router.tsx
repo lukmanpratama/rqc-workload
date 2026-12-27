@@ -3,6 +3,7 @@ import { createBrowserRouter, Navigate } from 'react-router';
 import { AppLayout } from '@/app/layouts/app-layout';
 import { AdminLayout } from '@/features/admin/admin-layout';
 import { ChecklistsPage } from '@/features/admin/checklists-page';
+import { FindingsPage } from '@/features/admin/findings-page';
 import { MdCalibrationReportPage } from '@/features/admin/md-calibration-report-page';
 import {
   DefectMasterPage,
@@ -36,6 +37,7 @@ export const router = createBrowserRouter([
         children: [
           { index: true, element: <Navigate to="checklists" replace /> },
           { path: 'checklists', element: <ChecklistsPage /> },
+          { path: 'findings', element: <FindingsPage /> },
           { path: 'md-calibrations', element: <MdCalibrationReportPage /> },
           { path: 'po', element: <PoMasterPage /> },
           { path: 'defects', element: <DefectMasterPage /> },
@@ -56,7 +58,7 @@ export const router = createBrowserRouter([
           {
             path: 'workload',
             element: <WorkloadPage />,
-            handle: { title: 'RQC Checklist', backTo: '/' },
+            handle: { title: 'RQC Cut to Box', backTo: '/' },
           },
           {
             path: 'md-calibration',

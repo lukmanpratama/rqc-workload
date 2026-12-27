@@ -4,7 +4,7 @@
 // Morning Briefing (07.00-08.00) di Excel tidak punya kolom Follow SOP, jadi bukan point
 // dan tidak ada di sini; teksnya (MORNING_BRIEFING di @rqc/shared) hanya ditampilkan
 // sebagai catatan di web.
-import type { ActivityType } from '@rqc/shared';
+import type { ActivityType, ChecklistType } from '@rqc/shared';
 
 export interface TemplateActivity {
   code: string;
@@ -15,6 +15,7 @@ export interface TemplateActivity {
 }
 
 export interface TemplateBlock {
+  checklistType?: ChecklistType;
   startTime: string;
   endTime: string;
   area: string;
@@ -176,4 +177,328 @@ export const LEGACY_PROCESS_BY_CODE: Record<string, string> = {
   'SEW-UPPER': 'Jahitan',
 };
 
-export const FACTORY_NAMES = ['Factory 1', 'Factory 2', 'Factory 3', 'Factory 4'];
+const hpStandard = (code: string, title: string, process = 'Hot Press'): TemplateActivity => ({
+  code,
+  title,
+  type: 'STANDARD',
+  process,
+});
+
+const hpValidation = (code: string, title: string, process = 'Hot Press'): TemplateActivity => ({
+  code,
+  title,
+  type: 'VALIDATION',
+  process,
+});
+
+/** Template dari "RQC BOTTOM - Hotpress Checklist.xlsx" (sheet BOTTOM_HOTPRESS). */
+export const HOTPRESS_CHECKLIST_TEMPLATE: TemplateBlock[] = [
+  {
+    checklistType: 'BOTTOM_HOTPRESS',
+    startTime: '07:00',
+    endTime: '08:00',
+    area: 'Hot Press',
+    activities: [
+      hpStandard(
+        'HP-07-CONFORM',
+        'RQC menyiapkan Conform outsole yang sudah sign QIP & prod dan masih berlaku',
+      ),
+      hpStandard('HP-07-MD', 'RQC melakukan kalibrasi MD'),
+    ],
+  },
+  {
+    checklistType: 'BOTTOM_HOTPRESS',
+    startTime: '08:00',
+    endTime: '10:00',
+    area: 'Hot Press',
+    activities: [
+      hpStandard('HP-08-MD', 'RQC melakukan kalibrasi MD'),
+      hpStandard(
+        'HP-08-MOLD',
+        'RQC mengecek kondisi mold, kode mold & size yang jalan sesuai dengan SOP',
+      ),
+      hpStandard(
+        'HP-08-CURING',
+        'RQC mengecek curing( tingkat kematangan outsole ) : temperature, time, pressure sesuai dengan SOP',
+      ),
+      hpStandard('HP-08-GRANULE', 'RQC melakukan random check penimbangan granule ( 5 cup )'),
+      hpStandard(
+        'HP-08-INSPECT',
+        'RQC melakukan inspeksi hasil mold sebanyak 1 pasang di semua mesin, per kode mold, per size, dan tanggal produksi pada outsole harus jelas',
+      ),
+    ],
+  },
+  {
+    checklistType: 'BOTTOM_HOTPRESS',
+    startTime: '10:00',
+    endTime: '11:00',
+    area: 'Hot Press',
+    activities: [
+      hpStandard('HP-10-MD', 'RQC melakukan kalibrasi MD'),
+      hpStandard(
+        'HP-10-PRESS',
+        'RQC check random hasil press ( tingkat kematangan outsole ) 5 prs',
+      ),
+      hpValidation(
+        'HP-10-PQR',
+        'RQC melakukan validasi secara random setelah pass TQC bersama tim Produksi ( PQR )',
+      ),
+    ],
+  },
+  {
+    checklistType: 'BOTTOM_HOTPRESS',
+    startTime: '11:00',
+    endTime: '12:00',
+    area: 'Hot Press',
+    activities: [
+      hpStandard('HP-11-MD', 'RQC melakukan kalibrasi MD'),
+      hpStandard('HP-11-TRIMING', 'Roving QC melakukan pengecekan triming sesuai SOP', 'Triming'),
+      hpValidation('HP-11-TRIMING-VAL', 'RQC Validasi hasil triming secara random 5 Prs', 'Triming'),
+      hpStandard('HP-11-SOLDER', 'Roving QC melakukan pengecekan solder sesuai SOP', 'Solder'),
+      hpValidation('HP-11-SOLDER-VAL', 'RQC Validasi hasil solder secara random 5 Prs', 'Solder'),
+      hpStandard('HP-11-BUFFING', 'RQC melakukan pengecekan proses buffing', 'Buffing'),
+      hpValidation('HP-11-BUFFING-VAL', 'RQC Validasi hasil proses buffing secara random 5 Prs', 'Buffing'),
+    ],
+  },
+  {
+    checklistType: 'BOTTOM_HOTPRESS',
+    startTime: '13:00',
+    endTime: '15:00',
+    area: 'Hot Press',
+    activities: [
+      hpStandard(
+        'HP-13-CONFORM',
+        'RQC menyiapkan Conform outsole yang sudah sign QIP & prod dan masih berlaku',
+      ),
+      hpStandard('HP-13-MD', 'RQC melakukan kalibrasi MD'),
+      hpStandard(
+        'HP-13-MOLD',
+        'RQC mengecek kondisi mold, kode mold & size yang jalan sesuai dengan SOP',
+      ),
+      hpStandard(
+        'HP-13-CURING',
+        'RQC mengecek curing( tingkat kematangan outsole ) : temperature, time, pressure sesuai dengan SOP',
+      ),
+      hpStandard('HP-13-GRANULE', 'RQC melakukan random check penimbangan granule ( 5 cup )'),
+      hpStandard(
+        'HP-13-INSPECT',
+        'RQC melakukan inspeksi hasil mold sebanyak 1 pasang di semua mesin, per kode mold, per size, dan tanggal produksi pada outsole harus jelas',
+      ),
+      hpValidation(
+        'HP-13-PQR',
+        'RQC melakukan validasi secara random setelah pass TQC bersama tim Produksi ( PQR )',
+      ),
+    ],
+  },
+  {
+    checklistType: 'BOTTOM_HOTPRESS',
+    startTime: '15:00',
+    endTime: '16:00',
+    area: 'Hot Press',
+    activities: [
+      hpStandard('HP-15-MD', 'RQC melakukan kalibrasi MD'),
+      hpStandard('HP-15-TRIMING', 'Roving QC melakukan pengecekan triming sesuai SOP', 'Triming'),
+      hpValidation('HP-15-TRIMING-VAL', 'RQC Validasi hasil triming secara random 5 Prs', 'Triming'),
+      hpStandard('HP-15-SOLDER', 'Roving QC melakukan pengecekan solder sesuai SOP', 'Solder'),
+      hpValidation('HP-15-SOLDER-VAL', 'RQC Validasi hasil solder secara random 5 Prs', 'Solder'),
+      hpStandard('HP-15-BUFFING', 'RQC melakukan pengecekan proses buffing', 'Buffing'),
+      hpValidation('HP-15-BUFFING-VAL', 'RQC Validasi hasil proses buffing secara random 5 Prs', 'Buffing'),
+    ],
+  },
+];
+
+const sfStandard = (code: string, title: string, process = 'Stockfit'): TemplateActivity => ({
+  code,
+  title,
+  type: 'STANDARD',
+  process,
+});
+
+const sfValidation = (code: string, title: string, process = 'Stockfit'): TemplateActivity => ({
+  code,
+  title,
+  type: 'VALIDATION',
+  process,
+});
+
+/** Template dari "RQC Stockfitting.xlsx" (sheet Stockfitting; Degreaser & UV Process masuk area Stockfit). */
+export const STOCKFIT_CHECKLIST_TEMPLATE: TemplateBlock[] = [
+  {
+    checklistType: 'BOTTOM_STOCKFIT',
+    startTime: '07:00',
+    endTime: '08:00',
+    area: 'Stockfit',
+    activities: [
+      sfStandard(
+        'SF-07-CONFORM',
+        'RQC menyiapkan Conform outsole yang sudah sign QIP & prod dan masih berlaku',
+      ),
+      sfStandard('SF-07-MD', 'RQC melakukan kalibrasi MD'),
+    ],
+  },
+  {
+    checklistType: 'BOTTOM_STOCKFIT',
+    startTime: '09:00',
+    endTime: '10:00',
+    area: 'Stockfit',
+    activities: [
+      sfStandard(
+        'SF-09-DEGREASER-TEMP',
+        'RQC & LAB mengecheck Prosess Degreaser temperature & Ph (Alkali, Acid & Water) sesuai dengan SOP',
+        'Degreaser',
+      ),
+      sfStandard(
+        'SF-09-DEGREASER-DRY',
+        'RQC & LAB mengecheck Prosess Preheating/ Drying (Temperature & Timer) sesuai dengan SOP',
+        'Degreaser',
+      ),
+      sfStandard(
+        'SF-09-UV-TEMP',
+        'RQC & LAB mengecheck Prosess UV (Temperature & Timer) sesuai dengan SOP',
+        'UV Process',
+      ),
+      sfValidation(
+        'SF-09-UV-VAL',
+        'RQC melakukan validasi secara random hasil UV 5 Prs',
+        'UV Process',
+      ),
+      sfValidation(
+        'SF-09-UV-STAMP-VAL',
+        'RQC melakukan validasi secara random hasil stamp UV random 5 Prs',
+        'UV Process',
+      ),
+      sfStandard(
+        'SF-09-UV-3D',
+        'RQC & LAB Mengecheck Prosess UV 3D (Temperature & Joule) mengikuti SOP',
+        'UV Process',
+      ),
+      sfValidation(
+        'SF-09-UV-PQR',
+        'RQC melakukan validasi secara random setelah pass TQC bersama tim Produksi ( PQR )',
+        'UV Process',
+      ),
+    ],
+  },
+  {
+    checklistType: 'BOTTOM_STOCKFIT',
+    startTime: '10:00',
+    endTime: '11:00',
+    area: 'Stockfit',
+    activities: [
+      sfStandard(
+        'SF-10-PRIMER-TEMP',
+        'RQC & LAB mengecheck proses primer (Rubber/ IP/Phylon/ TPU)/ cleaner (Rubber/ TPU): Temperature & Timer mengikuti standard BPFC',
+      ),
+      sfStandard(
+        'SF-10-PRIMER-POTLIFE',
+        'RQC mengecheck pergantian sikat dan potlife mengikuti standard BPFC',
+      ),
+      sfValidation(
+        'SF-10-PRIMER-VAL',
+        'RQC melakukan validasi secara random hasil primer (Rubber/ IP/Phylon/ TPU)/ cleaner (Rubber/ TPU) 10 Prs',
+      ),
+      sfStandard(
+        'SF-10-CEMENT-TEMP',
+        'RQC & LAB mengecheck proses cementing (Rubber/IP/Phylon/ TPU) : Temperature & Timer mengikuti standard BPFC',
+      ),
+      sfStandard(
+        'SF-10-CEMENT-POTLIFE',
+        'RQC mengecheck pergantian sikat dan potlife mengikuti standard BPFC',
+      ),
+      sfValidation(
+        'SF-10-CEMENT-VAL',
+        'RQC melakukan validasi secara random hasil cementing 5 Prs',
+      ),
+    ],
+  },
+  {
+    checklistType: 'BOTTOM_STOCKFIT',
+    startTime: '11:00',
+    endTime: '12:00',
+    area: 'Stockfit',
+    activities: [
+      sfStandard('SF-11-TEMPEL-1', 'RQC mengechek urutan proses tempel mengikuti SOP'),
+      sfValidation('SF-11-TEMPEL-VAL-1', 'RQC melakukan validasi secara random hasil tempel 5 Prs'),
+      sfStandard('SF-11-TEMPEL-2', 'RQC mengechek urutan proses tempel mengikuti SOP'),
+      sfStandard(
+        'SF-11-PRESS',
+        'RQC mengecheck tekanan & timer Universal Press & Press pad sesuai dengan model yang jalan',
+      ),
+      sfStandard('SF-11-CARBON', 'RQC mengecheck Report Carbon Press'),
+      sfStandard('SF-11-CHILLER', 'RQC & LAB mengecheck Chiller : Temperature & Timer'),
+      sfValidation('SF-11-TEMPEL-VAL-2', 'RQC melakukan validasi secara random hasil tempel 5 Prs'),
+      sfValidation(
+        'SF-11-PQR',
+        'RQC melakukan validasi secara random setelah pass TQC bersama tim Produksi ( PQR )',
+      ),
+    ],
+  },
+  {
+    checklistType: 'BOTTOM_STOCKFIT',
+    startTime: '13:00',
+    endTime: '15:00',
+    area: 'Stockfit',
+    activities: [
+      sfStandard(
+        'SF-13-CONFORM',
+        'RQC menyiapkan Conform outsole yang sudah sign QIP & prod dan masih berlaku',
+      ),
+      sfStandard('SF-13-MD', 'RQC melakukan kalibrasi MD'),
+      sfStandard(
+        'SF-13-PRIMER-TEMP-1',
+        'RQC & LAB mengecheck proses primer (Rubber/ IP/Phylon/ TPU)/ cleaner (Rubbe/ TPU): Temperature & Timer mengikuti standard BPFC',
+      ),
+      sfStandard(
+        'SF-13-PRIMER-POTLIFE',
+        'RQC mengecheck pergantian sikat dan potlife mengikuti standard BPFC',
+      ),
+      sfValidation(
+        'SF-13-PRIMER-VAL',
+        'RQC melakukan validasi secara random hasil primer/ cleaner (Rubber/Eva Phylon/ TPU) 10 Prs',
+      ),
+      sfStandard(
+        'SF-13-PRIMER-TEMP-2',
+        'RQC & LAB mengecheck proses primer (Rubber/ IP/Phylon/ TPU)/ cleaner (Rubbe/ TPU): Temperature & Timer mengikuti standard BPFC',
+      ),
+    ],
+  },
+  {
+    checklistType: 'BOTTOM_STOCKFIT',
+    startTime: '15:00',
+    endTime: '16:00',
+    area: 'Stockfit',
+    activities: [
+      sfStandard(
+        'SF-15-CEMENT-POTLIFE',
+        'RQC mengecheck pergantian sikat dan potlife mengikuti standard BPFC',
+      ),
+      sfValidation(
+        'SF-15-CEMENT-VAL',
+        'RQC melakukan validasi secara random hasil cementing 5 Prs',
+      ),
+      sfStandard('SF-15-TEMPEL-1', 'RQC mengechek urutan proses tempel mengikuti SOP'),
+      sfValidation('SF-15-TEMPEL-VAL-1', 'RQC melakukan validasi secara random hasil tempel 5 Prs'),
+      sfStandard('SF-15-TEMPEL-2', 'RQC mengechek urutan proses tempel mengikuti SOP'),
+      sfStandard(
+        'SF-15-PRESS',
+        'RQC mengecheck tekanan & timer Universal Press & Press pad sesuai dengan model yang jalan',
+      ),
+      sfStandard('SF-15-CARBON', 'RQC mengecheck Report Carbon Press'),
+      sfStandard('SF-15-CHILLER', 'RQC & LAB mengecheck Chiller : Temperature & Timer'),
+      sfValidation('SF-15-TEMPEL-VAL-2', 'RQC melakukan validasi secara random hasil tempel 5 Prs'),
+      sfValidation(
+        'SF-15-PQR',
+        'RQC melakukan validasi secara random setelah pass TQC bersama tim Produksi ( PQR )',
+      ),
+    ],
+  },
+];
+
+export const FACTORY_NAMES = [
+  'Factory 1',
+  'Factory 2',
+  'Factory 3',
+  'Factory 4',
+  'Bottom 1',
+  'Bottom 2',
+];

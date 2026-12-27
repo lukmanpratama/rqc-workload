@@ -6,7 +6,7 @@ const required = (max: number, label: string) =>
   text(max).min(1, `${label} wajib diisi`);
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Format tanggal YYYY-MM-DD');
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Format jam HH:MM');
-const filterValues = (max: number) =>
+export const filterValues = (max: number) =>
   z.preprocess(
     (value) => {
       if (value === undefined) return [];
@@ -33,6 +33,7 @@ export const adminListQuerySchema = z.object({
       'nik',
       'name',
       'role',
+      'building',
       'isActive',
       'poNumber',
       'article',
@@ -58,6 +59,8 @@ const userFields = {
   nik: required(20, 'NIK'),
   name: required(200, 'Nama'),
   role: z.enum(USER_ROLES),
+  building: text(100).default(''),
+  area: text(100).default(''),
   isActive: z.boolean(),
 };
 
@@ -163,10 +166,15 @@ export const adminItemSchema = z
   .object({
     result: z.enum(ACTIVITY_RESULTS).nullable().optional(),
     remarks: text(1000).optional(),
+    supervisor: text(150).optional(),
   })
-  .refine((value) => value.result !== undefined || value.remarks !== undefined, {
-    message: 'Tidak ada perubahan',
-  });
+  .refine(
+    (value) =>
+      value.result !== undefined || value.remarks !== undefined || value.supervisor !== undefined,
+    {
+      message: 'Tidak ada perubahan',
+    },
+  );
 export type AdminItemInput = z.infer<typeof adminItemSchema>;
 
 export const adminCellSchema = z
@@ -200,3 +208,39 @@ export const mdCalibrationSlotSchema = z
     { message: 'Remarks wajib diisi jika Conditional Machine NOT OK', path: ['remarks'] },
   );
 export type MdCalibrationSlotInput = z.infer<typeof mdCalibrationSlotSchema>;
+
+export const adminFindingsQuerySchema = z.object({
+  q: text(100).default(''),
+  from: isoDate.optional(),
+  to: isoDate.optional(),
+  factory: text(50).optional(),
+  defect: text(100).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+  sortBy: z
+    .enum(['', 'date', 'factory', 'rqc', 'area', 'defectName', 'qty'])
+    .default(''),
+  sortOrder: z.enum(['asc', 'desc']).default('asc'),
+  filterDate: filterValues(10),
+  filterFactory: filterValues(50),
+  filterRqc: filterValues(100),
+  filterArea: filterValues(50),
+  filterDefect: filterValues(100),
+  filterQty: filterValues(10),
+});
+export type AdminFindingsQuery = z.infer<typeof adminFindingsQuerySchema>;
+
+export const adminFindingsFacetQuerySchema = adminFindingsQuerySchema.omit({
+  page: true,
+  limit: true,
+  sortBy: true,
+  sortOrder: true,
+});
+export type AdminFindingsFacetQuery = z.infer<typeof adminFindingsFacetQuerySchema>;
+
+export const adminBulkFindingsSchema = z.object({
+  ids: z.array(z.string().min(1)).min(1),
+  defectName: text(100).min(1).optional(),
+  qty: z.coerce.number().int().min(0).max(9999).nullable().optional(),
+});
+export type AdminBulkFindingsInput = z.infer<typeof adminBulkFindingsSchema>;

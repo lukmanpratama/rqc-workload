@@ -12,6 +12,7 @@ import {
   useAdminMutation,
   useAdminPage,
 } from './admin-api';
+import { AdminActionButton, ModalCloseButton } from './admin-ui';
 
 export interface Field {
   name: string;
@@ -660,7 +661,7 @@ export function MasterManager<T extends Row>({
 
       {importable && (
         <div className="border-line bg-surface flex flex-wrap items-center gap-3 rounded-xl border p-3 text-sm">
-          <span className="font-semibold">Import CSV</span>
+          <span className="font-semibold">Import CSV / Excel</span>
           <select
             aria-label="Mode import"
             className={`${inputClass} max-w-64`}
@@ -673,11 +674,17 @@ export function MasterManager<T extends Row>({
           <input
             ref={fileInput}
             type="file"
-            accept=".csv,text/csv"
-            aria-label="File CSV"
+            accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+            aria-label="File CSV atau Excel"
             disabled={importFile.isPending}
             onChange={(event) => onFile(event.target.files?.[0])}
           />
+          <Button asChild variant="outline" className="min-h-9 px-3 text-xs">
+            <a href={exportUrl(`${path}-template`, { format: 'xlsx' })}>Template Excel</a>
+          </Button>
+          <Button asChild variant="outline" className="min-h-9 px-3 text-xs">
+            <a href={exportUrl(`${path}-template`, { format: 'csv' })}>Template CSV</a>
+          </Button>
           {importFile.isPending && <span className="text-muted">Mengimpor…</span>}
         </div>
       )}
@@ -724,9 +731,12 @@ export function MasterManager<T extends Row>({
           <div className="p-5">
             {editing.mode === 'view' ? (
               <>
-                <h3 id="master-dialog-title" className="mb-4 text-lg font-bold">
-                  Detail {title}
-                </h3>
+                <div className="mb-4 flex items-start justify-between gap-3">
+                  <h3 id="master-dialog-title" className="text-lg font-bold">
+                    Detail {title}
+                  </h3>
+                  <ModalCloseButton onClick={() => setEditing(null)} />
+                </div>
                 <dl className="grid gap-3 sm:grid-cols-2">
                   {fields
                     .filter((field) => field.type !== 'password')
@@ -764,9 +774,12 @@ export function MasterManager<T extends Row>({
               </>
             ) : (
               <form onSubmit={submit} className="grid gap-3 sm:grid-cols-2">
-                <h3 id="master-dialog-title" className="text-lg font-bold sm:col-span-2">
-                  {editing.mode === 'create' ? `Tambah ${title}` : `Ubah ${title}`}
-                </h3>
+                <div className="flex items-start justify-between gap-3 sm:col-span-2">
+                  <h3 id="master-dialog-title" className="text-lg font-bold">
+                    {editing.mode === 'create' ? `Tambah ${title}` : `Ubah ${title}`}
+                  </h3>
+                  <ModalCloseButton onClick={() => setEditing(null)} />
+                </div>
                 {fields.map((field) => (
                   <FormField
                     key={field.name}
@@ -955,36 +968,33 @@ export function MasterManager<T extends Row>({
                   </td>
                 ))}
                 <td className="px-3 py-2 text-right whitespace-nowrap">
-                  <button
-                    type="button"
-                    className="text-accent px-2 py-1 font-semibold"
-                    disabled={!interactive}
-                    onClick={() =>
-                      setEditing({ mode: 'view', id: row.id, values: toForm(row) })
-                    }
-                  >
-                    Lihat
-                  </button>
-                  <button
-                    type="button"
-                    className="text-accent px-2 py-1 font-semibold"
-                    disabled={!interactive}
-                    onClick={() =>
-                      setEditing({ mode: 'edit', id: row.id, values: toForm(row) })
-                    }
-                  >
-                    Ubah
-                  </button>
-                  {deletable && (
-                    <button
-                      type="button"
-                      className="text-fail px-2 py-1 font-semibold"
+                  <div className="inline-flex gap-1.5">
+                    <AdminActionButton
                       disabled={!interactive}
-                      onClick={() => onDelete(row)}
+                      onClick={() =>
+                        setEditing({ mode: 'view', id: row.id, values: toForm(row) })
+                      }
                     >
-                      Hapus
-                    </button>
-                  )}
+                      Lihat
+                    </AdminActionButton>
+                    <AdminActionButton
+                      disabled={!interactive}
+                      onClick={() =>
+                        setEditing({ mode: 'edit', id: row.id, values: toForm(row) })
+                      }
+                    >
+                      Ubah
+                    </AdminActionButton>
+                    {deletable && (
+                      <AdminActionButton
+                        tone="danger"
+                        disabled={!interactive}
+                        onClick={() => onDelete(row)}
+                      >
+                        Hapus
+                      </AdminActionButton>
+                    )}
+                  </div>
                 </td>
               </tr>
             ))}

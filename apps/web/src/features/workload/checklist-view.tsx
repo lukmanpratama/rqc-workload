@@ -1,32 +1,59 @@
-import { type CellCheckDto, type ChecklistDto, type FactoryOption, formatCell } from '@rqc/shared';
+import {
+  type CellCheckDto,
+  type ChecklistDto,
+  checklistMenuForArea,
+  type FactoryOption,
+  formatCell,
+} from '@rqc/shared';
 import { useState } from 'react';
 
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { PlusIcon } from '@/components/ui/icons';
+import { useMe } from '@/features/auth/use-auth';
 import { errorMessage } from '@/lib/api-client';
 import { cn } from '@/lib/utils';
 
 import { CellPicker } from './cell-picker';
 import { countComplete, formatDate, formatTime, itemsOf } from './format';
+import { deriveModelEntries, ModelAreaPicker, sortAreas } from './model-area-picker';
 import { PoPicker } from './po-picker';
 import { TimeBlock } from './time-block';
 import { useChecklistMutation, useRemoveCell, workloadApi } from './workload-api';
 
 function ProductionInfo({ cell, readOnly }: { cell: CellCheckDto; readOnly: boolean }) {
-  const summary = cell.model;
+  const { data: user } = useMe();
+  const rawAreas = sortAreas([...new Set(cell.blocks.map((block) => block.area).filter(Boolean))]);
+  const isCellArea =
+    checklistMenuForArea(user?.area)?.type === 'CUT_TO_BOX' &&
+    rawAreas.some(
+      (area) =>
+        area === 'Proses Cutting' || area === 'Proses Sewing' || area.startsWith('Area Assembling'),
+    );
+  const areas = isCellArea ? rawAreas : [];
+  const entries = isCellArea ? deriveModelEntries(cell, areas) : [];
+  const summary =
+    entries.length > 0
+      ? entries.map((entry) => `${entry.model} (${entry.areas.join(', ')})`).join(' · ')
+      : cell.model;
+  const [open, setOpen] = useState(() => !readOnly && !summary);
 
   return (
     <details
       className="border-line bg-surface rounded-xl border"
-      open={!readOnly && !cell.model}
+      open={open}
+      onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary className="min-h-11 cursor-pointer p-3">
         <span className="font-semibold">Informasi produksi</span>
         <span className="text-muted block text-sm">{summary || 'Model belum dipilih'}</span>
       </summary>
       <div className="border-line border-t p-3">
-        <PoPicker cell={cell} readOnly={readOnly} />
+        {!isCellArea || areas.length === 0 ? (
+          <PoPicker cell={cell} readOnly={readOnly} />
+        ) : (
+          <ModelAreaPicker cell={cell} areas={areas} readOnly={readOnly} />
+        )}
       </div>
     </details>
   );
@@ -218,6 +245,7 @@ export function ChecklistView({
         <div className="border-line bg-surface mt-3 rounded-xl border p-3">
           <CellPicker
             factories={factories}
+            areaLabel={checklist.cells[0]?.blocks[0]?.area || undefined}
             submitLabel="Tambahkan ke checklist"
             pending={addCells.isPending}
             onSubmit={(cells) => addCells.mutate(cells, { onSuccess: () => setAdding(false) })}

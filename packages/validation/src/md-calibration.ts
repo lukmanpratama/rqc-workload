@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { adminListQuerySchema } from './admin.js';
+import { adminListQuerySchema, filterValues } from './admin.js';
 
 const text = (max: number) => z.string().trim().max(max);
 
@@ -24,6 +24,15 @@ export const mdCalibrationAdminQuerySchema = adminListQuerySchema
     from: date.optional(),
     to: date.optional(),
     status: z.enum(['', 'NOT_STARTED', 'IN_PROGRESS', 'SUBMITTED']).default(''),
+    sortBy: z
+      .enum(['', 'date', 'serialNumber', 'factory', 'rqc', 'status'])
+      .default(''),
+    sortOrder: z.enum(['asc', 'desc']).default('asc'),
+    filterDate: filterValues(10),
+    filterSerial: filterValues(100),
+    filterFactory: filterValues(100),
+    filterRqc: filterValues(100),
+    filterStatus: filterValues(30),
   })
   .refine(({ from, to }) => !from || !to || from <= to, {
     message: 'Tanggal awal harus sama atau sebelum tanggal akhir',
@@ -31,6 +40,20 @@ export const mdCalibrationAdminQuerySchema = adminListQuerySchema
   });
 
 export type MdCalibrationAdminQuery = z.infer<typeof mdCalibrationAdminQuerySchema>;
+
+export const mdCalibrationAdminFacetQuerySchema = z
+  .object({
+    q: text(100).default(''),
+    from: date.optional(),
+    to: date.optional(),
+    status: z.enum(['', 'NOT_STARTED', 'IN_PROGRESS', 'SUBMITTED']).default(''),
+  })
+  .refine(({ from, to }) => !from || !to || from <= to, {
+    message: 'Tanggal awal harus sama atau sebelum tanggal akhir',
+    path: ['to'],
+  });
+
+export type MdCalibrationAdminFacetQuery = z.infer<typeof mdCalibrationAdminFacetQuerySchema>;
 
 const calibrationResult = z.enum(['PASS', 'FAIL']);
 const machineCondition = z.enum(['OK', 'NOT_OK']);

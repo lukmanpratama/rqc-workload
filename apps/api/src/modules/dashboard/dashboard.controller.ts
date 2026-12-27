@@ -60,7 +60,7 @@ export class DashboardController {
   ) {
     const { stream, mimeType } = await this.dashboard.openPhoto(id);
     response.set({
-      'Cross-Origin-Resource-Policy': 'same-site',
+      'Cross-Origin-Resource-Policy': 'cross-origin',
       'Cache-Control': 'public, max-age=3600',
     });
     return new StreamableFile(stream, { type: mimeType });

@@ -1,0 +1,2 @@
+ALTER TABLE "daily_checklists" DROP CONSTRAINT "daily_checklists_user_date_uq";--> statement-breakpoint
+ALTER TABLE "daily_checklists" ADD CONSTRAINT "daily_checklists_user_date_type_uq" UNIQUE("user_id","checklist_date","checklist_type");

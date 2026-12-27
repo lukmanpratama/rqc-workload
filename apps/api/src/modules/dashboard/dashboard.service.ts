@@ -29,6 +29,7 @@ import {
   gte,
   inArray,
   lte,
+  ne,
   sql,
   type SQL,
 } from 'drizzle-orm';
@@ -52,11 +53,14 @@ const VALIDATION_SAMPLE_PCS = 10;
 const NO_PROCESS = 'Lainnya';
 
 const pct = (part: number, total: number) =>
-  total === 0 ? 0 : Math.round((part / total) * 1000) / 10;
+  total === 0 ? 0 : Math.round(((part / total) * 100 + Number.EPSILON) * 100) / 100;
 
 export function toCounts(ok: number, notOk: number): DashboardCounts {
   const total = ok + notOk;
-  return { ok, notOk, total, okPct: pct(ok, total), notOkPct: pct(notOk, total) };
+  if (total === 0) return { ok, notOk, total, okPct: 0, notOkPct: 0 };
+  const okPct = pct(ok, total);
+  const notOkPct = Math.round((100 - okPct + Number.EPSILON) * 100) / 100;
+  return { ok, notOk, total, okPct, notOkPct };
 }
 
 /**
@@ -83,15 +87,43 @@ export class DashboardService {
     return { from, to };
   }
 
+  private effectiveModelSql() {
+    return sql<string>`coalesce(nullif(${dailyCellChecks.areaModels} ->> ${checklistItems.area}, ''), ${dailyCellChecks.model})`;
+  }
+
+  private modelMatches(model: string): SQL {
+    return sql`exists (
+      select 1
+      from unnest(string_to_array(${this.effectiveModelSql()}, ',')) as m(val)
+      where btrim(m.val) = ${model}
+    )`;
+  }
+
+  private sectionFilter(section: DashboardQuery['section']): SQL[] {
+    if (!section) return [];
+    if (section === 'INHOUSE') return [eq(users.building, 'Inhouse')];
+    if (section === 'INCOMING_MATERIAL') return [eq(users.building, 'Incoming Material')];
+    if (section === 'CUT_TO_BOX') {
+      return [
+        eq(dailyChecklists.checklistType, 'CUT_TO_BOX'),
+        ne(users.building, 'Inhouse'),
+        ne(users.building, 'Incoming Material'),
+      ];
+    }
+    return [eq(dailyChecklists.checklistType, section)];
+  }
+
   private filters(query: DashboardQuery, from: string, to: string): SQL[] {
     return [
       inArray(checklistItems.result, ['OK', 'NOT_OK']),
       gte(dailyChecklists.checklistDate, from),
       lte(dailyChecklists.checklistDate, to),
+      ...this.sectionFilter(query.section),
       ...(query.factory ? [eq(factories.name, query.factory)] : []),
       ...(query.area ? [eq(checklistItems.area, query.area)] : []),
       ...(query.cell ? [eq(cells.number, query.cell)] : []),
       ...(query.rqc ? [eq(users.nik, query.rqc)] : []),
+      ...(query.model ? [this.modelMatches(query.model)] : []),
       ...(query.result ? [eq(checklistItems.result, query.result)] : []),
     ];
   }
@@ -110,6 +142,7 @@ export class DashboardService {
         cell: cells.number,
         nik: users.nik,
         rqc: sql<string>`${users.name}`.as('rqc'),
+        model: this.effectiveModelSql().as('model'),
       })
       .from(checklistItems)
       .innerJoin(dailyCellChecks, eq(dailyCellChecks.id, checklistItems.dailyCellCheckId))
@@ -149,6 +182,23 @@ export class DashboardService {
       .groupBy(s.area)
       .orderBy(asc(s.area));
     return rows.map((row) => row.name);
+  }
+
+  private async modelOptions(query: DashboardQuery, from: string, to: string): Promise<string[]> {
+    const s = this.scoped({ ...query, model: undefined }, from, to);
+    const rows = await this.db
+      .select({ model: s.model })
+      .from(s)
+      .where(sql`btrim(${s.model}) <> ''`)
+      .groupBy(s.model);
+    const unique = new Set<string>();
+    for (const row of rows) {
+      for (const part of row.model.split(',')) {
+        const trimmed = part.trim();
+        if (trimmed) unique.add(trimmed);
+      }
+    }
+    return [...unique].sort((a, b) => a.localeCompare(b));
   }
 
   private async rqcOptions(query: DashboardQuery, from: string, to: string) {
@@ -420,6 +470,7 @@ export class DashboardService {
       factoryOptions,
       cellOptions,
       areaOptions,
+      modelOptions,
       rqcOptions,
       distributions,
       contributions,
@@ -442,6 +493,7 @@ export class DashboardService {
       this.factoryOptions(query, from, to),
       this.cellOptions(query, from, to),
       this.areaOptions(query, from, to),
+      this.modelOptions(query, from, to),
       this.rqcOptions(query, from, to),
       this.distributions(query, from, to),
       this.contributions(query, from, to),
@@ -463,10 +515,12 @@ export class DashboardService {
       area: query.area ?? '',
       cell: query.cell ? String(query.cell) : '',
       rqc: query.rqc ?? '',
+      model: query.model ?? '',
       result: query.result ?? '',
       factories: factoryOptions,
       cellOptions,
       areaOptions,
+      modelOptions,
       rqcOptions,
       ...distributions,
       ...contributions,
@@ -487,10 +541,12 @@ export class DashboardService {
     const where = and(
       gte(dailyChecklists.checklistDate, from),
       lte(dailyChecklists.checklistDate, to),
+      ...this.sectionFilter(query.section),
       query.factory ? eq(factories.name, query.factory) : undefined,
       query.area ? eq(checklistItems.area, query.area) : undefined,
       query.cell ? eq(cells.number, query.cell) : undefined,
       query.rqc ? eq(users.nik, query.rqc) : undefined,
+      query.model ? this.modelMatches(query.model) : undefined,
       query.result ? eq(checklistItems.result, query.result) : undefined,
       defectItems ? inArray(checklistItems.id, defectItems) : undefined,
     );
@@ -553,6 +609,7 @@ export class DashboardService {
         rqc: users.name,
         result: checklistItems.result,
         remarks: checklistItems.remarks,
+        supervisor: checklistItems.supervisor,
       })
       .from(checklistItems)
       .innerJoin(dailyCellChecks, eq(dailyCellChecks.id, checklistItems.dailyCellCheckId))
@@ -564,12 +621,14 @@ export class DashboardService {
         and(
           gte(dailyChecklists.checklistDate, from),
           lte(dailyChecklists.checklistDate, to),
+          ...this.sectionFilter(query.section),
           query.factory ? eq(factories.name, query.factory) : undefined,
           eq(checklistItems.area, query.area),
           eq(checklistItems.process, query.process === NO_PROCESS ? '' : query.process),
           eq(checklistItems.title, query.title),
           query.cell ? eq(cells.number, query.cell) : undefined,
           query.rqc ? eq(users.nik, query.rqc) : undefined,
+          query.model ? this.modelMatches(query.model) : undefined,
           query.result ? eq(checklistItems.result, query.result) : undefined,
           defectItems ? inArray(checklistItems.id, defectItems) : undefined,
         ),
@@ -644,6 +703,7 @@ export class DashboardService {
       rqc: item.rqc,
       result: item.result as DashboardChecklistOccurrenceDto['result'],
       remarks: item.remarks,
+      supervisor: item.supervisor,
       photos: photosByItem.get(item.id) ?? [],
       defects: findingsByItem.get(item.id) ?? [],
     }));

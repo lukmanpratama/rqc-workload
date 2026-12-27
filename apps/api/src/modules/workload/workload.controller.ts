@@ -25,6 +25,8 @@ import {
   historyQuerySchema,
   type PoSearchQuery,
   poSearchQuerySchema,
+  type TodayQuery,
+  todayQuerySchema,
   type UpdateCellInput,
   updateCellSchema,
   type UpdateFindingInput,
@@ -51,8 +53,11 @@ export class WorkloadController {
   constructor(private readonly workload: WorkloadService) {}
 
   @Get('today')
-  today(@CurrentUser() user: AuthUser) {
-    return this.workload.today(user.id);
+  today(
+    @CurrentUser() user: AuthUser,
+    @Query(new ZodValidationPipe(todayQuerySchema)) query: TodayQuery,
+  ) {
+    return this.workload.today(user.id, query.type);
   }
 
   @Get('history')

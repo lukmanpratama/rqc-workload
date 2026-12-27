@@ -1,3 +1,4 @@
+import type { DashboardSection } from '@rqc/validation';
 import { useQuery } from '@tanstack/react-query';
 import type {
   DashboardChecklistOccurrenceDto,
@@ -8,6 +9,7 @@ import type {
 import { apiRequest } from '@/lib/api-client';
 
 export interface DashboardFilters {
+  section: DashboardSection;
   from: string;
   to: string;
   factory: string;
@@ -16,6 +18,8 @@ export interface DashboardFilters {
   cell: string;
   /** NIK RQC, kosong = semua. */
   rqc: string;
+  /** Nama Model, kosong = semua. */
+  model: string;
   /** Hasil checklist, kosong = OK dan NOT OK. */
   result: '' | 'OK' | 'NOT_OK';
 }

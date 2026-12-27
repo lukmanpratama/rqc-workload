@@ -9,11 +9,13 @@ import { cn } from '@/lib/utils';
 
 export function CellPicker({
   factories,
+  areaLabel,
   submitLabel,
   pending,
   onSubmit,
 }: {
   factories: FactoryOption[];
+  areaLabel?: string;
   submitLabel: string;
   pending: boolean;
   onSubmit: (cells: CellSelection[]) => void;
@@ -70,6 +72,15 @@ export function CellPicker({
           ))}
         </div>
       </fieldset>
+
+      {areaLabel && (
+        <div>
+          <span className={labelClass}>Area</span>
+          <p className="border-line bg-canvas text-ink min-h-11 content-center rounded-lg border px-3 py-2 text-sm font-semibold">
+            {areaLabel}
+          </p>
+        </div>
+      )}
 
       <div>
         <label htmlFor="cell-number" className={labelClass}>

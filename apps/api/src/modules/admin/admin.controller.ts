@@ -18,6 +18,8 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags } from '@nestjs/swagger';
 import {
+  type AdminBulkFindingsInput,
+  adminBulkFindingsSchema,
   type AdminCellInput,
   adminCellSchema,
   type AdminChecklistFacetQuery,
@@ -25,6 +27,10 @@ import {
   type AdminChecklistQuery,
   adminChecklistQuerySchema,
   adminExportQuerySchema,
+  type AdminFindingsFacetQuery,
+  adminFindingsFacetQuerySchema,
+  type AdminFindingsQuery,
+  adminFindingsQuerySchema,
   type AdminItemInput,
   adminItemSchema,
   type AdminListQuery,
@@ -37,6 +43,8 @@ import {
   poMasterSchema,
   type PointInput,
   pointSchema,
+  type UpdateFindingInput,
+  updateFindingSchema,
   type UserCreateInput,
   userCreateSchema,
   type UserUpdateInput,
@@ -147,7 +155,27 @@ export class AdminController {
     return csvFile(response, `master-po-${stamp()}.csv`, await this.masters.poExport());
   }
 
+  @Get('po-masters-template')
+  poTemplate(
+    @Query('format') format: string | undefined,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const isCsv = format === 'csv';
+    const data = this.masters.poTemplate(isCsv ? 'csv' : 'xlsx');
+    if (isCsv) return csvFile(response, 'template-master-po.csv', data);
+    response.set({
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': 'attachment; filename="template-master-po.xlsx"',
+    });
+    return new StreamableFile(data);
+  }
+
   // ---------- Master Defect ----------
+
+  @Get('defect-options')
+  defectOptions() {
+    return this.masters.defectOptions();
+  }
 
   @Get('defect-masters')
   defectList(@Query(new ZodValidationPipe(adminListQuerySchema)) query: AdminListQuery) {
@@ -188,6 +216,21 @@ export class AdminController {
   @Get('defect-masters-export')
   async defectExport(@Res({ passthrough: true }) response: Response) {
     return csvFile(response, `master-defect-${stamp()}.csv`, await this.masters.defectExport());
+  }
+
+  @Get('defect-masters-template')
+  defectTemplate(
+    @Query('format') format: string | undefined,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const isCsv = format === 'csv';
+    const data = this.masters.defectTemplate(isCsv ? 'csv' : 'xlsx');
+    if (isCsv) return csvFile(response, 'template-master-defect.csv', data);
+    response.set({
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': 'attachment; filename="template-master-defect.xlsx"',
+    });
+    return new StreamableFile(data);
   }
 
   // ---------- Master Point SOP ----------
@@ -249,6 +292,57 @@ export class AdminController {
     );
   }
 
+  @Get('cells-export-xlsx')
+  async cellExportXlsx(
+    @Query(new ZodValidationPipe(adminExportQuerySchema))
+    query: Pick<AdminChecklistQuery, 'from' | 'to' | 'factory' | 'status' | 'q'>,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const data = await this.checklists.exportXlsx(query);
+    response.set({
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename="data-checklist-${stamp()}.xlsx"`,
+    });
+    return new StreamableFile(data);
+  }
+
+  @Get('cells-export-pdf')
+  async cellExportPdf(
+    @Query(new ZodValidationPipe(adminExportQuerySchema))
+    query: Pick<AdminChecklistQuery, 'from' | 'to' | 'factory' | 'status' | 'q'>,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const data = await this.checklists.exportPdf(query);
+    response.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="data-checklist-${stamp()}.pdf"`,
+    });
+    return new StreamableFile(data);
+  }
+
+  @Get('cells-template')
+  cellTemplate(
+    @Query('format') format: string | undefined,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const isCsv = format === 'csv';
+    const data = this.checklists.template(isCsv ? 'csv' : 'xlsx');
+    if (isCsv) return csvFile(response, 'template-data-checklist.csv', data);
+    response.set({
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': 'attachment; filename="template-data-checklist.xlsx"',
+    });
+    return new StreamableFile(data);
+  }
+
+  @Post('cells/import')
+  @HttpCode(200)
+  @UseInterceptors(upload)
+  @ResponseMessage('Import checklist selesai')
+  cellImport(@UploadedFile() file: UploadedCsv | undefined) {
+    return this.checklists.importChecklist(file?.buffer);
+  }
+
   @Get('cells/:id')
   cellDetail(@Param('id', ParseUUIDPipe) id: string) {
     return this.checklists.detail(id);
@@ -274,6 +368,72 @@ export class AdminController {
     @Body(new ZodValidationPipe(adminItemSchema)) body: AdminItemInput,
   ) {
     return this.checklists.updateItem(id, body);
+  }
+
+  @Patch('findings/bulk')
+  @ResponseMessage('Defect massal diperbarui')
+  findingBulkUpdate(
+    @Body(new ZodValidationPipe(adminBulkFindingsSchema)) body: AdminBulkFindingsInput,
+  ) {
+    return this.checklists.bulkUpdateFindings(body);
+  }
+
+  @Get('findings/facets')
+  findingFacets(
+    @Query(new ZodValidationPipe(adminFindingsFacetQuerySchema)) query: AdminFindingsFacetQuery,
+  ) {
+    return this.checklists.findingFacets(query);
+  }
+
+  @Get('findings-export')
+  async findingExport(
+    @Query(new ZodValidationPipe(adminFindingsFacetQuerySchema)) query: AdminFindingsFacetQuery,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    return csvFile(
+      response,
+      `data-defect-${stamp()}.csv`,
+      await this.checklists.exportFindingsCsv(query),
+    );
+  }
+
+  @Get('findings-export-xlsx')
+  async findingExportXlsx(
+    @Query(new ZodValidationPipe(adminFindingsFacetQuerySchema)) query: AdminFindingsFacetQuery,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const data = await this.checklists.exportFindingsXlsx(query);
+    response.set({
+      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename="data-defect-${stamp()}.xlsx"`,
+    });
+    return new StreamableFile(data);
+  }
+
+  @Get('findings-export-pdf')
+  async findingExportPdf(
+    @Query(new ZodValidationPipe(adminFindingsFacetQuerySchema)) query: AdminFindingsFacetQuery,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const data = await this.checklists.exportFindingsPdf(query);
+    response.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="data-defect-${stamp()}.pdf"`,
+    });
+    return new StreamableFile(data);
+  }
+
+  @Get('findings')
+  findingList(@Query(new ZodValidationPipe(adminFindingsQuerySchema)) query: AdminFindingsQuery) {
+    return this.checklists.findingList(query);
+  }
+
+  @Patch('findings/:id')
+  findingUpdate(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodValidationPipe(updateFindingSchema)) body: UpdateFindingInput,
+  ) {
+    return this.checklists.updateFinding(id, body);
   }
 
   @Delete('checklists/:id')

@@ -19,6 +19,7 @@ function renderItem(
     type,
     result,
     remarks: '',
+    supervisor: '',
     photos: [],
     findings: [{ id: 'f-1', defectName: '', qty: null, photos: [] }],
     issues: [],
@@ -73,10 +74,11 @@ describe('ChecklistItem', () => {
     expect(screen.queryByLabelText(/Remarks/)).toBeNull();
   });
 
-  it('NOT OK standar: remarks wajib, tanpa defect', () => {
+  it('NOT OK standar: remarks wajib dan pengawas di bawahnya, tanpa defect', () => {
     renderItem('STANDARD', 'NOT_OK');
 
     expect(screen.getByLabelText(/^Remarks/).closest('div')?.textContent).toContain('*');
+    expect(screen.getByLabelText(/^Pengawas/)).toBeTruthy();
     expect(screen.getByText('Foto checklist (opsional)')).toBeTruthy();
     expect(screen.getByLabelText('Upload Foto')).toBeTruthy();
     expect(screen.queryByText('Defect Finding')).toBeNull();

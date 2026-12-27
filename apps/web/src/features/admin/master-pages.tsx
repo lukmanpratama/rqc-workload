@@ -204,6 +204,8 @@ export function UserMasterPage() {
         nik: '',
         name: '',
         role: 'RQC',
+        building: '',
+        area: '',
         isActive: true,
         password: '',
       }}
@@ -211,10 +213,14 @@ export function UserMasterPage() {
         nik: row.nik,
         name: row.name,
         role: row.role,
+        building: row.building,
+        area: row.area,
         isActive: row.isActive,
         password: '',
       })}
-      describe={(row) => `${row.nik} · ${row.name} · ${row.role} · ${row.isActive ? 'Aktif' : 'Nonaktif'}`}
+      describe={(row) =>
+        `${row.nik} · ${row.name} · ${row.role}${row.building ? ` · ${row.building}` : ''}${row.area ? ` · ${row.area}` : ''} · ${row.isActive ? 'Aktif' : 'Nonaktif'}`
+      }
       fields={[
         { name: 'nik', label: 'NIK', required: true, maxLength: 20 },
         { name: 'name', label: 'Nama', required: true, maxLength: 200 },
@@ -228,6 +234,8 @@ export function UserMasterPage() {
             { value: 'ADMIN', label: 'Admin' },
           ],
         },
+        { name: 'building', label: 'Building', maxLength: 100 },
+        { name: 'area', label: 'Area', maxLength: 100 },
         { name: 'isActive', label: 'Aktif (dapat masuk)', type: 'checkbox' },
         {
           name: 'password',
@@ -243,6 +251,18 @@ export function UserMasterPage() {
         { header: 'NIK', sortKey: 'nik', value: (row) => row.nik, cell: (row) => row.nik },
         { header: 'Nama', sortKey: 'name', value: (row) => row.name, cell: (row) => row.name },
         { header: 'Peran', sortKey: 'role', value: (row) => row.role, cell: (row) => row.role },
+        {
+          header: 'Building',
+          sortKey: 'building',
+          value: (row) => row.building,
+          cell: (row) => row.building || '–',
+        },
+        {
+          header: 'Area',
+          sortKey: 'area',
+          value: (row) => row.area,
+          cell: (row) => row.area || '–',
+        },
         {
           header: 'Status',
           sortKey: 'isActive',

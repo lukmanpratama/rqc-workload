@@ -1,4 +1,4 @@
-import { ACTIVITY_RESULTS, CHECKLIST_STATUSES, MAX_CELL_NUMBER } from '@rqc/shared';
+import { ACTIVITY_RESULTS, CHECKLIST_STATUSES, CHECKLIST_TYPES, MAX_CELL_NUMBER } from '@rqc/shared';
 import { z } from 'zod';
 
 const text = (max: number) => z.string().trim().max(max, `Maksimal ${max} karakter`);
@@ -10,10 +10,23 @@ export const cellSelectionSchema = z.object({
 
 export const addCellsSchema = z.object({
   cells: z.array(cellSelectionSchema).min(1, 'Pilih minimal satu Cell').max(20),
+  checklistType: z.enum(CHECKLIST_TYPES).optional(),
 });
 
-/** Pilih Model secara global; PO lama tetap diterima untuk kompatibilitas client sebelumnya. */
+export const todayQuerySchema = z.object({
+  type: z.enum(CHECKLIST_TYPES).optional(),
+});
+export type TodayQuery = z.infer<typeof todayQuerySchema>;
+
+/** Pilih satu atau lebih Model secara global (per Area atau seluruh Cell); PO lama tetap diterima. */
 export const updateCellSchema = z.union([
+  z
+    .object({
+      area: z.string().trim().min(1).max(100),
+      models: z.array(z.string().trim().min(1).max(100)).max(20),
+    })
+    .strict(),
+  z.object({ models: z.array(z.string().trim().min(1).max(100)).max(20) }).strict(),
   z.object({ model: z.string().trim().min(1).max(100).nullable() }).strict(),
   z.object({ poMasterId: z.int().positive().nullable() }).strict(),
 ]);
@@ -30,10 +43,14 @@ export const updateItemSchema = z
       .object({ index: z.int().min(0).max(50), result: z.enum(ACTIVITY_RESULTS) })
       .optional(),
     remarks: text(1000).optional(),
+    supervisor: text(150).optional(),
   })
   .refine(
     (value) =>
-      value.result !== undefined || value.detail !== undefined || value.remarks !== undefined,
+      value.result !== undefined ||
+      value.detail !== undefined ||
+      value.remarks !== undefined ||
+      value.supervisor !== undefined,
     { message: 'Tidak ada perubahan' },
   )
   .refine((value) => !(value.result && value.detail), {

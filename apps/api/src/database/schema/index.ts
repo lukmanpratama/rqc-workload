@@ -30,6 +30,8 @@ export const users = pgTable('users', {
   nik: varchar({ length: 20 }).notNull().unique(),
   name: text().notNull(),
   role: userRole().notNull(),
+  building: varchar({ length: 100 }).notNull().default(''),
+  area: varchar({ length: 100 }).notNull().default(''),
   passwordHash: text('password_hash').notNull(),
   isActive: boolean('is_active').notNull().default(true),
   createdAt: createdAt(),
@@ -99,6 +101,7 @@ export const cells = pgTable(
 export const activities = pgTable('activities', {
   id: id(),
   code: varchar({ length: 50 }).notNull().unique(),
+  checklistType: varchar('checklist_type', { length: 50 }).notNull().default('CUT_TO_BOX'),
   area: varchar({ length: 100 }).notNull(),
   // Kelompok point di dalam area, dipakai dashboard (Area, Proses, Point SOP).
   process: varchar({ length: 100 }).notNull().default(''),
@@ -130,11 +133,18 @@ export const dailyChecklists = pgTable(
       .notNull()
       .references(() => users.id),
     checklistDate: date('checklist_date', { mode: 'string' }).notNull(),
+    checklistType: varchar('checklist_type', { length: 50 }).notNull().default('CUT_TO_BOX'),
     status: checklistStatus().notNull().default('DRAFT'),
     submittedAt: timestamp('submitted_at', { withTimezone: true }),
     createdAt: createdAt(),
   },
-  (table) => [unique('daily_checklists_user_date_uq').on(table.userId, table.checklistDate)],
+  (table) => [
+    unique('daily_checklists_user_date_type_uq').on(
+      table.userId,
+      table.checklistDate,
+      table.checklistType,
+    ),
+  ],
 );
 
 export const dailyCellChecks = pgTable(
@@ -149,7 +159,8 @@ export const dailyCellChecks = pgTable(
       .references(() => cells.id),
     poNumber: varchar('po_number', { length: 100 }).notNull().default(''),
     article: varchar({ length: 100 }).notNull().default(''),
-    model: varchar({ length: 100 }).notNull().default(''),
+    model: text().notNull().default(''),
+    areaModels: jsonb('area_models').$type<Record<string, string>>().notNull().default({}),
     destination: varchar({ length: 100 }).notNull().default(''),
     // Diisi saat Cell dikirim; setelahnya Cell tidak dapat diubah.
     submittedAt: timestamp('submitted_at', { withTimezone: true }),
@@ -184,6 +195,7 @@ export const checklistItems = pgTable(
       .default([]),
     result: activityResult(),
     remarks: text().notNull().default(''),
+    supervisor: text().notNull().default(''),
   },
   (table) => [
     unique('checklist_items_cell_schedule_uq').on(table.dailyCellCheckId, table.activityScheduleId),

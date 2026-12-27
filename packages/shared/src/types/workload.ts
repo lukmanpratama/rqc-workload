@@ -1,5 +1,6 @@
 import type { ActivityResult, ActivityType } from '../enums/activity.js';
 import type { ChecklistStatus } from '../enums/checklist.js';
+import type { ChecklistType } from '../enums/checklist-type.js';
 import type { UserRole } from '../enums/user-role.js';
 
 export interface AuthUser {
@@ -7,6 +8,8 @@ export interface AuthUser {
   nik: string;
   name: string;
   role: UserRole;
+  building: string;
+  area: string;
 }
 
 export interface FactoryOption {
@@ -56,6 +59,7 @@ export interface ChecklistItemDto {
   /** Untuk point dengan sub-point, dihitung server dari `detailResults`. */
   result: ActivityResult | null;
   remarks: string;
+  supervisor: string;
   photos: DefectPhotoDto[];
   findings: FindingDto[];
   /** Hal yang masih kurang menurut aturan server. Kosong berarti point lengkap. */
@@ -77,6 +81,7 @@ export interface CellCheckDto {
   poNumber: string;
   article: string;
   model: string;
+  areaModels: Record<string, string>;
   destination: string;
   /** Terisi setelah Cell dikirim; Cell terkirim tidak dapat diubah. */
   submittedAt: string | null;
@@ -87,6 +92,7 @@ export interface ChecklistDto {
   id: string;
   /** Tanggal kerja, format YYYY-MM-DD. */
   date: string;
+  checklistType: ChecklistType;
   /** SUBMITTED bila semua Cell sudah dikirim. */
   status: ChecklistStatus;
   submittedAt: string | null;
@@ -96,6 +102,7 @@ export interface ChecklistDto {
 export interface TodayDto {
   date: string;
   checklist: ChecklistDto | null;
+  checklists?: ChecklistDto[];
   factories: FactoryOption[];
 }
 
@@ -112,6 +119,7 @@ export interface ChecklistCellSummaryDto {
 export interface ChecklistSummaryDto {
   id: string;
   date: string;
+  checklistType: ChecklistType;
   status: ChecklistStatus;
   submittedAt: string | null;
   cells: ChecklistCellSummaryDto[];

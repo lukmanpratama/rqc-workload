@@ -1,10 +1,18 @@
-import type { AdminCellDetailDto, AdminCellRowDto, AdminItemDto } from '@rqc/shared';
+import type {
+  AdminCellDetailDto,
+  AdminCellRowDto,
+  AdminFindingDto,
+  AdminItemDto,
+  ImportResultDto,
+} from '@rqc/shared';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 import { inputClass, labelClass } from '@/components/forms/field-styles';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { errorMessage } from '@/lib/api-client';
+import { apiRequest, apiUrl, errorMessage } from '@/lib/api-client';
 
 import {
   adminApi,
@@ -15,6 +23,8 @@ import {
   useAdminMutation,
   useAdminPage,
 } from './admin-api';
+import { AdminActionButton, ModalCloseButton } from './admin-ui';
+import { AdminDefectDropdown } from './defect-dropdown';
 import { ColumnFilterMenu } from './master-manager';
 
 const RESULTS = [
@@ -24,8 +34,85 @@ const RESULTS = [
   { value: 'NA', label: 'NA' },
 ];
 
-function ItemEditor({ item, onSave }: { item: AdminItemDto; onSave: (change: object) => void }) {
+function PhotoGallery({ photos, label }: { photos: string[]; label: string }) {
+  if (photos.length === 0) return null;
+  return (
+    <ul aria-label={label} className="mt-1.5 flex flex-wrap gap-2">
+      {photos.map((photoId, index) => (
+        <li key={photoId}>
+          <a href={apiUrl(`/dashboard/photos/${photoId}`)} target="_blank" rel="noreferrer">
+            <img
+              src={apiUrl(`/dashboard/photos/${photoId}`)}
+              alt={`${label} ${index + 1}`}
+              className="border-line size-16 rounded-md border object-cover"
+            />
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function FindingEditor({
+  finding,
+  onSave,
+}: {
+  finding: AdminFindingDto;
+  onSave: (change: { defectName?: string; qty?: number | null }) => void;
+}) {
+  const [defectName, setDefectName] = useState(finding.defectName);
+  const [qtyText, setQtyText] = useState(finding.qty === null ? '' : String(finding.qty));
+
+  const saveQty = () => {
+    const trimmed = qtyText.trim();
+    const parsed = trimmed === '' ? null : Number.parseInt(trimmed, 10);
+    if (trimmed !== '' && (!Number.isFinite(parsed) || (parsed ?? 0) < 1)) {
+      setQtyText(finding.qty === null ? '' : String(finding.qty));
+      return;
+    }
+    if (parsed !== finding.qty) onSave({ qty: parsed });
+  };
+
+  return (
+    <li className="border-line bg-canvas space-y-2 rounded-lg border p-2.5 text-xs">
+      <div className="flex flex-wrap items-center gap-2">
+        <AdminDefectDropdown
+          ariaLabel={`Defect name: ${finding.id}`}
+          className="min-w-44 flex-1"
+          value={defectName}
+          onSelect={(nextName) => {
+            setDefectName(nextName);
+            if (nextName !== finding.defectName) onSave({ defectName: nextName });
+          }}
+        />
+        <input
+          aria-label={`Qty defect: ${finding.id}`}
+          type="number"
+          min={1}
+          max={100000}
+          className={`${inputClass} w-28`}
+          placeholder="Qty"
+          value={qtyText}
+          onChange={(event) => setQtyText(event.target.value)}
+          onBlur={saveQty}
+        />
+      </div>
+      <PhotoGallery photos={finding.photos} label={`Foto defect ${finding.defectName || 'temuan'}`} />
+    </li>
+  );
+}
+
+function ItemEditor({
+  item,
+  onSave,
+  onSaveFinding,
+}: {
+  item: AdminItemDto;
+  onSave: (change: object) => void;
+  onSaveFinding: (findingId: string, change: { defectName?: string; qty?: number | null }) => void;
+}) {
   const [remarks, setRemarks] = useState(item.remarks);
+  const [supervisor, setSupervisor] = useState(item.supervisor);
   const canHaveRemarks = item.type !== 'VALIDATION' && item.result === 'NOT_OK';
 
   return (
@@ -51,17 +138,40 @@ function ItemEditor({ item, onSave }: { item: AdminItemDto; onSave: (change: obj
           ))}
         </select>
         {canHaveRemarks && (
-          <input
-            aria-label={`Remarks: ${item.title}`}
-            className={`${inputClass} min-w-48 flex-1`}
-            placeholder="Remarks"
-            maxLength={1000}
-            value={remarks}
-            onChange={(event) => setRemarks(event.target.value)}
-            onBlur={() => remarks !== item.remarks && onSave({ remarks })}
-          />
+          <>
+            <input
+              aria-label={`Remarks: ${item.title}`}
+              className={`${inputClass} min-w-48 flex-1`}
+              placeholder="Remarks"
+              maxLength={1000}
+              value={remarks}
+              onChange={(event) => setRemarks(event.target.value)}
+              onBlur={() => remarks !== item.remarks && onSave({ remarks })}
+            />
+            <input
+              aria-label={`Pengawas: ${item.title}`}
+              className={`${inputClass} min-w-40 sm:max-w-56`}
+              placeholder="Nama pengawas"
+              maxLength={150}
+              value={supervisor}
+              onChange={(event) => setSupervisor(event.target.value)}
+              onBlur={() => supervisor !== item.supervisor && onSave({ supervisor })}
+            />
+          </>
         )}
       </div>
+      <PhotoGallery photos={item.photos} label="Foto checklist" />
+      {item.findings.length > 0 && (
+        <ul className="space-y-2">
+          {item.findings.map((finding) => (
+            <FindingEditor
+              key={`${finding.id}:${finding.defectName}:${finding.qty}`}
+              finding={finding}
+              onSave={(change) => onSaveFinding(finding.id, change)}
+            />
+          ))}
+        </ul>
+      )}
     </li>
   );
 }
@@ -70,17 +180,22 @@ function CellDetail({
   id,
   mode,
   onClose,
+  onView,
   onEdit,
 }: {
   id: string;
   mode: 'view' | 'edit';
   onClose: () => void;
+  onView: () => void;
   onEdit: () => void;
 }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const detail = useAdminDetail<AdminCellDetailDto>('cells', id);
   const changeItem = useAdminMutation(({ itemId, change }: { itemId: string; change: object }) =>
     adminApi.update('items', itemId, change),
+  );
+  const changeFinding = useAdminMutation(
+    ({ findingId, change }: { findingId: string; change: object }) =>
+      adminApi.update('findings', findingId, change),
   );
   const reopen = useAdminMutation(() => adminApi.update('cells', id, { reopen: true }));
   const removeCell = useAdminMutation(() => adminApi.remove('cells', id));
@@ -88,30 +203,45 @@ function CellDetail({
     adminApi.remove('checklists', checklistId),
   );
   const error =
-    detail.error ?? changeItem.error ?? reopen.error ?? removeCell.error ?? removeChecklist.error;
+    detail.error ??
+    changeItem.error ??
+    changeFinding.error ??
+    reopen.error ??
+    removeCell.error ??
+    removeChecklist.error;
   const cell = detail.data;
 
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (dialog && !dialog.open) dialog.showModal();
-    return () => {
-      if (dialog?.open) dialog.close();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
     };
-  }, []);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
-  return (
-    <dialog
-      ref={dialogRef}
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
       aria-label={mode === 'view' ? 'Lihat checklist' : 'Edit checklist'}
-      onClose={onClose}
-      className="border-line bg-surface m-auto max-h-[90dvh] w-[min(64rem,calc(100%_-_2rem))] overflow-y-auto rounded-xl border p-4 shadow-xl backdrop:bg-ink/50"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4"
     >
+      <div className="border-line bg-surface max-h-[90dvh] w-[min(64rem,100%)] overflow-y-auto rounded-xl border p-5 shadow-xl">
       {detail.isPending ? (
-        <p className="text-muted">Memuat…</p>
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-muted">Memuat…</p>
+          <ModalCloseButton onClick={onClose} />
+        </div>
       ) : !cell ? (
-        <p role="alert" className="text-fail">
-          {errorMessage(detail.error)}
-        </p>
+        <div className="flex items-start justify-between gap-3">
+          <p role="alert" className="text-fail">
+            {errorMessage(detail.error)}
+          </p>
+          <ModalCloseButton onClick={onClose} />
+        </div>
       ) : (
         <div className="space-y-3">
           <div className="flex flex-wrap items-start gap-3">
@@ -135,11 +265,14 @@ function CellDetail({
                 {cell.pending > 0 && <Badge tone="info">{cell.pending} belum dinilai</Badge>}
               </p>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {mode === 'view' ? (
                 <Button onClick={onEdit}>Edit</Button>
               ) : (
                 <>
+                  <Button variant="outline" onClick={onView}>
+                    Lihat
+                  </Button>
                   {cell.sent && (
                     <Button
                       variant="outline"
@@ -181,9 +314,7 @@ function CellDetail({
                   </Button>
                 </>
               )}
-              <Button variant="outline" onClick={() => dialogRef.current?.close()}>
-                Tutup
-              </Button>
+              <ModalCloseButton onClick={onClose} />
             </div>
           </div>
 
@@ -224,6 +355,26 @@ function CellDetail({
                     )}
                   </div>
                   {item.remarks && <p>Remarks: {item.remarks}</p>}
+                  {item.supervisor && <p>Pengawas: {item.supervisor}</p>}
+                  <PhotoGallery photos={item.photos} label="Foto checklist" />
+                  {item.findings.length > 0 && (
+                    <div className="bg-fail-soft mt-1.5 space-y-2 rounded-lg p-2.5">
+                      <p className="text-fail text-xs font-bold">Defect</p>
+                      <ul className="space-y-2">
+                        {item.findings.map((finding) => (
+                          <li key={finding.id} className="text-xs">
+                            <p className="font-semibold">
+                              {finding.defectName || '–'} · Qty defect: {finding.qty ?? '–'}
+                            </p>
+                            <PhotoGallery
+                              photos={finding.photos}
+                              label={`Foto defect ${finding.defectName || 'temuan'}`}
+                            />
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
@@ -231,16 +382,21 @@ function CellDetail({
             <ul>
               {cell.items.map((item) => (
                 <ItemEditor
-                  key={`${item.id}:${item.result}:${item.remarks}`}
+                  key={`${item.id}:${item.result}:${item.remarks}:${item.supervisor}`}
                   item={item}
                   onSave={(change) => changeItem.mutate({ itemId: item.id, change })}
+                  onSaveFinding={(findingId, change) =>
+                    changeFinding.mutate({ findingId, change })
+                  }
                 />
               ))}
             </ul>
           )}
         </div>
       )}
-    </dialog>
+      </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -361,6 +517,29 @@ export function ChecklistsPage() {
           }).format(new Date(`${option.value}T00:00:00Z`))
         : option.value,
   }));
+  const queryClient = useQueryClient();
+  const importInputRef = useRef<HTMLInputElement>(null);
+  const importChecklist = useMutation({
+    mutationFn: async (file: File) => {
+      const form = new FormData();
+      form.set('file', file);
+      return (await apiRequest<ImportResultDto>('/admin/cells/import', { method: 'POST', body: form })).data;
+    },
+    onSuccess: async (res) => {
+      setBulkNotice({
+        text: `Import checklist selesai: ${res.added} cell ditambah, ${res.updated} point diperbarui, ${res.skipped} baris dilewati.`,
+        error: false,
+      });
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'cells'] });
+    },
+    onError: (err) => {
+      setBulkNotice({ text: errorMessage(err), error: true });
+    },
+    onSettled: () => {
+      if (importInputRef.current) importInputRef.current.value = '';
+    },
+  });
+
   const removeSelected = useAdminMutation(async (ids: string[]) => {
     const results = await Promise.allSettled(ids.map((id) => adminApi.remove('cells', id)));
     return {
@@ -426,6 +605,34 @@ export function ChecklistsPage() {
         <Button asChild variant="outline">
           <a href={exportUrl('cells-export', filters)}>Ekspor CSV</a>
         </Button>
+        <Button asChild variant="outline">
+          <a href={exportUrl('cells-export-xlsx', filters)}>Ekspor Excel</a>
+        </Button>
+        <Button asChild variant="outline">
+          <a href={exportUrl('cells-export-pdf', filters)}>Ekspor PDF</a>
+        </Button>
+      </div>
+
+      <div className="border-line bg-surface flex flex-wrap items-center gap-3 rounded-xl border p-3 text-sm">
+        <span className="font-semibold">Import Checklist (CSV / Excel)</span>
+        <input
+          ref={importInputRef}
+          type="file"
+          accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
+          aria-label="Import file checklist"
+          disabled={importChecklist.isPending}
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            if (file) importChecklist.mutate(file);
+          }}
+        />
+        <Button asChild variant="outline" className="min-h-9 px-3 text-xs">
+          <a href={exportUrl('cells-template', { format: 'xlsx' })}>Template Excel</a>
+        </Button>
+        <Button asChild variant="outline" className="min-h-9 px-3 text-xs">
+          <a href={exportUrl('cells-template', { format: 'csv' })}>Template CSV</a>
+        </Button>
+        {importChecklist.isPending && <span className="text-muted">Mengimpor…</span>}
       </div>
 
       <div className="border-line bg-surface grid gap-3 rounded-xl border p-3 sm:grid-cols-5">
@@ -526,6 +733,7 @@ export function ChecklistsPage() {
             setPage(1);
             setSelectedIds(new Set());
           }}
+          onView={() => setOpenCell({ id: openCell.id, mode: 'view' })}
           onEdit={() => setOpenCell({ id: openCell.id, mode: 'edit' })}
         />
       )}
@@ -678,21 +886,17 @@ export function ChecklistsPage() {
                   </Badge>
                 </td>
                 <td className="px-3 py-2 whitespace-nowrap">
-                  <div className="flex gap-1">
-                    <Button
-                      variant="outline"
-                      className="px-2"
+                  <div className="flex gap-1.5">
+                    <AdminActionButton
                       onClick={() => setOpenCell({ id: row.id, mode: 'view' })}
                     >
                       Lihat
-                    </Button>
-                    <Button
-                      variant="outline"
-                      className="px-2"
+                    </AdminActionButton>
+                    <AdminActionButton
                       onClick={() => setOpenCell({ id: row.id, mode: 'edit' })}
                     >
                       Edit
-                    </Button>
+                    </AdminActionButton>
                   </div>
                 </td>
               </tr>

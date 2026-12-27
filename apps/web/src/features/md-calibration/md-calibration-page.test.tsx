@@ -6,6 +6,7 @@ const api = vi.hoisted(() => ({
   listToday: vi.fn(),
   lookup: vi.fn(),
   createSession: vi.fn(),
+  deleteSession: vi.fn(),
   startSlot: vi.fn(),
   saveSlotDraft: vi.fn(),
   submitSlot: vi.fn(),
@@ -208,6 +209,7 @@ describe('MD Calibration schedule', () => {
       areaCalibration: 'Sewing',
       cell: 'Cell 02',
     };
+    api.deleteSession.mockResolvedValue({ id: 'session-1' });
     api.lookup
       .mockResolvedValueOnce({ machine, session: session('IN_PROGRESS') })
       .mockResolvedValueOnce({ machine: secondMachine, session: session('NOT_STARTED') });
@@ -238,6 +240,7 @@ describe('MD Calibration schedule', () => {
     ).toBeTruthy();
     expect(screen.getByText('0 / 2 Mesin selesai')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Hapus Mesin' }));
+    await waitFor(() => expect(api.deleteSession).toHaveBeenCalledWith('session-1'));
     expect(screen.queryByRole('button', { name: /Factory 2 · Sewing · Cell 02/ })).toBeNull();
     expect(screen.getByText('0 / 1 Mesin selesai')).toBeTruthy();
   });

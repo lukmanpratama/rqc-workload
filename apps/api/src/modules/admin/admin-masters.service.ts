@@ -1,7 +1,6 @@
 import { randomBytes } from 'node:crypto';
 
 import {
-  BadRequestException,
   ConflictException,
   Inject,
   Injectable,
@@ -12,6 +11,7 @@ import {
 } from '@nestjs/common';
 import type {
   DefectMasterDto,
+  DefectOptionDto,
   ImportResultDto,
   PoMasterDto,
   PointMasterDto,
@@ -43,9 +43,10 @@ import {
   users,
 } from '../../database/schema/index.js';
 import { hashPassword } from '../auth/password.js';
-import { decodeCsv, readCsv } from '../../database/seed/csv-reader.js';
 import { toCsv } from './csv.js';
 import { syncDraftCells } from './sync-drafts.js';
+import { parseTabular } from './tabular.js';
+import { toXlsx } from './xlsx.js';
 
 const BATCH = 1_000;
 
@@ -67,14 +68,12 @@ async function guardUnique<T>(action: () => Promise<T>, message: string): Promis
 
 const like = (q: string) => `%${q.replace(/[%_\\]/g, '')}%`;
 
-function parseCsv(file: Buffer | undefined, columns: string[]): Record<string, string>[] {
-  if (!file) throw new BadRequestException('Pilih file CSV terlebih dahulu');
-  const rows = readCsv(decodeCsv(file));
-  const missing = columns.filter((column) => !(column in (rows[0] ?? {})));
-  if (rows.length === 0 || missing.length > 0) {
-    throw new BadRequestException(`File tidak sesuai. Kolom yang wajib ada: ${columns.join(', ')}`);
-  }
-  return rows;
+function toUpperMap(rows: Record<string, string>[]): Record<string, string>[] {
+  return rows.map((row) => {
+    const mapped: Record<string, string> = {};
+    for (const [k, v] of Object.entries(row)) mapped[k.trim().toUpperCase()] = v.trim();
+    return mapped;
+  });
 }
 
 @Injectable()
@@ -114,6 +113,8 @@ export class AdminMastersService implements OnApplicationBootstrap {
           ilike(users.nik, like(q)),
           ilike(users.name, like(q)),
           ilike(sql<string>`${users.role}::text`, like(q)),
+          ilike(users.building, like(q)),
+          ilike(users.area, like(q)),
           ilike(sql<string>`case when ${users.isActive} then 'aktif' else 'nonaktif' end`, like(q)),
         )
       : undefined;
@@ -122,9 +123,13 @@ export class AdminMastersService implements OnApplicationBootstrap {
         ? users.name
         : sortBy === 'role'
           ? users.role
-          : sortBy === 'isActive'
-            ? users.isActive
-            : users.nik;
+          : sortBy === 'building'
+            ? users.building
+            : sortBy === 'area'
+              ? users.area
+              : sortBy === 'isActive'
+                ? users.isActive
+                : users.nik;
     const [total] = await this.db.select({ value: count() }).from(users).where(where);
     const items = await this.db
       .select({
@@ -132,6 +137,8 @@ export class AdminMastersService implements OnApplicationBootstrap {
         nik: users.nik,
         name: users.name,
         role: users.role,
+        building: users.building,
+        area: users.area,
         isActive: users.isActive,
       })
       .from(users)
@@ -152,6 +159,8 @@ export class AdminMastersService implements OnApplicationBootstrap {
             nik: input.nik,
             name: input.name,
             role: input.role,
+            building: input.building,
+            area: input.area,
             isActive: input.isActive,
             passwordHash,
           })
@@ -160,6 +169,8 @@ export class AdminMastersService implements OnApplicationBootstrap {
             nik: users.nik,
             name: users.name,
             role: users.role,
+            building: users.building,
+            area: users.area,
             isActive: users.isActive,
           }),
       'NIK tersebut sudah terdaftar',
@@ -210,6 +221,8 @@ export class AdminMastersService implements OnApplicationBootstrap {
               nik: input.nik,
               name: input.name,
               role: input.role,
+              building: input.building,
+              area: input.area,
               isActive: input.isActive,
               ...(passwordHash ? { passwordHash } : {}),
             })
@@ -219,6 +232,8 @@ export class AdminMastersService implements OnApplicationBootstrap {
               nik: users.nik,
               name: users.name,
               role: users.role,
+              building: users.building,
+              area: users.area,
               isActive: users.isActive,
             });
           if (shouldRevokeSessions) await tx.delete(sessions).where(eq(sessions.userId, id));
@@ -336,7 +351,9 @@ export class AdminMastersService implements OnApplicationBootstrap {
   }
 
   async poImport(file: Buffer | undefined, { mode }: ImportQuery): Promise<ImportResultDto> {
-    const rows = parseCsv(file, ['PO', 'ARTIKEL', 'MODEL', 'DESTINATION', 'CELL', 'FACTORY']);
+    const rows = toUpperMap(
+      parseTabular(file, ['PO', 'ARTIKEL', 'MODEL', 'DESTINATION', 'CELL', 'FACTORY']),
+    );
     const unique = new Map<string, typeof poMasters.$inferInsert>();
     for (const row of rows) {
       const poNumber = row.PO!.slice(0, 30);
@@ -387,7 +404,24 @@ export class AdminMastersService implements OnApplicationBootstrap {
     );
   }
 
+  poTemplate(format: 'csv' | 'xlsx'): Buffer {
+    const headers = ['PO', 'ARTIKEL', 'MODEL', 'DESTINATION', 'CELL', 'FACTORY'];
+    const sample = [['1234567890', 'ART-001', 'ADIZERO BK', 'USA', 'F2-14', 'F2']];
+    return format === 'xlsx' ? toXlsx(headers, sample, 'Master PO') : toCsv(headers, sample);
+  }
+
   // ---------- Defect ----------
+
+  defectOptions(): Promise<DefectOptionDto[]> {
+    return this.db
+      .select({
+        area: defectMasters.area,
+        name: defectMasters.name,
+        description: defectMasters.description,
+      })
+      .from(defectMasters)
+      .orderBy(asc(defectMasters.area), asc(defectMasters.name));
+  }
 
   async defectList({
     q,
@@ -447,7 +481,7 @@ export class AdminMastersService implements OnApplicationBootstrap {
   }
 
   async defectImport(file: Buffer | undefined, { mode }: ImportQuery): Promise<ImportResultDto> {
-    const rows = parseCsv(file, ['AREA', 'DEFECT NAME', 'DESKRIPSI']);
+    const rows = toUpperMap(parseTabular(file, ['AREA', 'DEFECT NAME', 'DESKRIPSI']));
     const unique = new Map<string, typeof defectMasters.$inferInsert>();
     for (const row of rows) {
       const area = row.AREA!.slice(0, 50);
@@ -484,6 +518,12 @@ export class AdminMastersService implements OnApplicationBootstrap {
       ['AREA', 'DEFECT NAME', 'DESKRIPSI'],
       rows.map((r) => [r.area, r.name, r.description]),
     );
+  }
+
+  defectTemplate(format: 'csv' | 'xlsx'): Buffer {
+    const headers = ['AREA', 'DEFECT NAME', 'DESKRIPSI'];
+    const sample = [['Cutting', 'Damage Material', 'Material robek atau cacat']];
+    return format === 'xlsx' ? toXlsx(headers, sample, 'Master Defect') : toCsv(headers, sample);
   }
 
   // ---------- Point SOP (activity + jadwal) ----------

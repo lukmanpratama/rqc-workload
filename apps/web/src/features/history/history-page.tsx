@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import {
+  checklistMenuByType,
   type ChecklistStatus,
   type ChecklistSummaryDto,
   type MdCalibrationHistoryDto,
@@ -63,6 +64,7 @@ function ChecklistReportRow({
   onToggle: () => void;
 }) {
   const submitted = row.status === 'SUBMITTED';
+  const areaLabel = checklistMenuByType(row.checklistType)?.label;
 
   return (
     <li>
@@ -74,6 +76,9 @@ function ChecklistReportRow({
       >
         <span className="mr-auto min-w-0">
           <span className="block font-semibold">{formatDate(row.date)}</span>
+          {areaLabel && (
+            <span className="text-accent block text-xs font-semibold">{areaLabel}</span>
+          )}
           <span className="text-muted block text-xs">
             {row.cells.length} Cell · {row.completedPoints} / {row.totalPoints} point
             {row.notOkPoints > 0 && (

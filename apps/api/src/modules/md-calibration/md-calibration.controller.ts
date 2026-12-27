@@ -2,6 +2,7 @@ import {
   Body,
   BadRequestException,
   Controller,
+  Delete,
   Get,
   Param,
   ParseUUIDPipe,
@@ -72,6 +73,11 @@ export class MdCalibrationController {
   @Get('sessions/:id')
   session(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
     return this.calibration.getSession(user.id, id);
+  }
+
+  @Delete('sessions/:id')
+  removeSession(@CurrentUser() user: AuthUser, @Param('id', ParseUUIDPipe) id: string) {
+    return this.calibration.removeSession(user.id, id);
   }
 
   @Post('slots/:id/start')

@@ -6,6 +6,7 @@ import type {
   DashboardProcessDetailDto,
   DashboardContributionDto,
 } from '@rqc/shared';
+import type { DashboardSection } from '@rqc/validation';
 import { useState } from 'react';
 import { Link } from 'react-router';
 
@@ -33,8 +34,8 @@ type Drilldown =
     }
   | null;
 
-const pct = (value: number) => `${value.toFixed(1)}%`;
-const defectPct = (value: number) => `${value.toFixed(2)}%`;
+const pct = (value: number) => `${value.toFixed(2)}%`;
+const defectPct = pct;
 const countOf = (counts: DashboardCounts, result: Result) =>
   result === 'OK' ? counts.ok : counts.notOk;
 const pctOf = (counts: DashboardCounts, result: Result) =>
@@ -323,7 +324,7 @@ function TopAreaByFactoryChart({
             className="text-muted flex h-28 shrink-0 flex-col justify-between pt-3 pb-1 text-right text-[9px] leading-none"
           >
             {ticks.map((tick) => (
-              <span key={tick}>{Number.isInteger(tick) ? `${tick}%` : `${tick.toFixed(1)}%`}</span>
+              <span key={tick}>{Number.isInteger(tick) ? `${tick}%` : `${tick.toFixed(2)}%`}</span>
             ))}
           </div>
 
@@ -402,7 +403,7 @@ function TopAreaByFactoryChart({
                           )}
                         >
                           <span className="text-[9px] leading-none font-bold tracking-tight">
-                            {area.notOkPct === 0 ? '0%' : pct(area.notOkPct)}
+                            {pct(area.notOkPct)}
                           </span>
                           <div className="bg-canvas flex h-20 w-3.5 items-end overflow-hidden rounded-t">
                             <div
@@ -567,6 +568,9 @@ function ChecklistOccurrenceRow({ item }: { item: DashboardChecklistOccurrenceDt
             {item.rqc} ({item.nik})
           </p>
           {item.remarks && <p className="text-muted mt-1 text-xs">{item.remarks}</p>}
+          {item.supervisor && (
+            <p className="text-muted mt-0.5 text-xs">Pengawas: {item.supervisor}</p>
+          )}
         </div>
         <span className={cn('rounded-full px-2 py-1 text-xs font-semibold', statusStyle)}>
           {status}
@@ -777,15 +781,26 @@ function ChecklistList({
   );
 }
 
+const DASHBOARD_SECTION_TABS: { value: DashboardSection; label: string }[] = [
+  { value: 'CUT_TO_BOX', label: 'Cut to Box' },
+  { value: 'BOTTOM_HOTPRESS', label: 'Hot Press' },
+  { value: 'BOTTOM_STOCKFIT', label: 'Stockfit' },
+  { value: 'BOTTOM_ROLLING_COMPOUND', label: 'Rolling Compound' },
+  { value: 'INHOUSE', label: 'Inhouse' },
+  { value: 'INCOMING_MATERIAL', label: 'Incoming Material' },
+];
+
 export function DashboardViewPage() {
   const me = useMe();
   const [filters, setFilters] = useState<DashboardFilters>({
+    section: 'CUT_TO_BOX',
     from: '',
     to: '',
     factory: '',
     area: '',
     cell: '',
     rqc: '',
+    model: '',
     result: '',
   });
   const [drilldown, setDrilldown] = useState<Drilldown>(null);
@@ -797,6 +812,7 @@ export function DashboardViewPage() {
     ...(filters.cell ? [Number(filters.cell)] : []),
   ])].sort((a, b) => a - b);
   const areaOptions = [...new Set([...(data?.areaOptions ?? []), ...(filters.area ? [filters.area] : [])])];
+  const modelOptions = [...new Set([...(data?.modelOptions ?? []), ...(filters.model ? [filters.model] : [])])];
   const rqcOptions = [...(data?.rqcOptions ?? [])];
   if (filters.rqc && !rqcOptions.some((item) => item.nik === filters.rqc)) {
     rqcOptions.push({ nik: filters.rqc, name: filters.rqc });
@@ -808,6 +824,7 @@ export function DashboardViewPage() {
     ...(filters.factory ? [`Factory: ${filters.factory}`] : []),
     ...(filters.cell ? [`Cell ${String(filters.cell).padStart(2, '0')}`] : []),
     ...(filters.area ? [`Area: ${filters.area}`] : []),
+    ...(filters.model ? [`Model: ${filters.model}`] : []),
     ...(filters.rqc
       ? [`RQC: ${data?.rqcOptions.find((item) => item.nik === filters.rqc)?.name ?? filters.rqc}`]
       : []),
@@ -910,7 +927,7 @@ export function DashboardViewPage() {
     <>
       <header className="bg-brand pt-[env(safe-area-inset-top)] text-white">
         <div className="mx-auto flex min-h-16 max-w-3xl items-center gap-2 px-4 pb-3">
-          <h1 className="mr-auto text-xl font-bold">Dashboard OK / Not OK</h1>
+          <h1 className="mr-auto text-xl font-bold">Dashboard RQC Checklist</h1>
           {me.data?.role === 'ADMIN' ? (
             <Link to="/admin" className="rounded-lg border border-white/40 px-3 py-2 text-sm">
               Kembali ke Admin Dashboard
@@ -928,6 +945,44 @@ export function DashboardViewPage() {
       </header>
 
       <main className="bg-canvas relative mx-auto -mt-3 min-h-dvh max-w-3xl space-y-4 overflow-x-hidden rounded-t-2xl px-4 pt-5 pb-16">
+        <nav
+          aria-label="Menu area dashboard"
+          className="flex flex-wrap gap-2"
+        >
+          {DASHBOARD_SECTION_TABS.map((tab) => {
+            const active = filters.section === tab.value;
+            return (
+              <button
+                key={tab.value}
+                type="button"
+                aria-pressed={active}
+                onClick={() => {
+                  setFilters((current) => ({
+                    section: tab.value,
+                    from: current.from,
+                    to: current.to,
+                    factory: '',
+                    area: '',
+                    cell: '',
+                    rqc: '',
+                    model: '',
+                    result: '',
+                  }));
+                  setDrilldown(null);
+                }}
+                className={cn(
+                  'min-h-10 rounded-lg border px-3 py-1.5 text-sm font-semibold transition-colors',
+                  active
+                    ? 'border-accent bg-accent text-accent-ink'
+                    : 'border-line bg-surface text-ink hover:border-accent hover:text-accent',
+                )}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </nav>
+
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label htmlFor="from" className={labelClass}>
@@ -1012,6 +1067,26 @@ export function DashboardViewPage() {
             >
               <option value="">Semua Area</option>
               {areaOptions.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="model" className={labelClass}>
+              Model
+            </label>
+            <select
+              id="model"
+              className={cn(inputClass, filters.model && 'border-accent ring-1 ring-accent/30')}
+              value={filters.model}
+              onChange={(event) =>
+                setFilters((current) => ({ ...current, model: event.target.value }))
+              }
+            >
+              <option value="">Semua Model</option>
+              {modelOptions.map((name) => (
                 <option key={name} value={name}>
                   {name}
                 </option>

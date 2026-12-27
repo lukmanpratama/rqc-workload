@@ -482,6 +482,21 @@ export function MdCalibrationPage() {
     [queryClient],
   );
 
+  const deleteSession = useMutation({
+    mutationFn: ({ sessionId }: { sessionId: string; machineId: string }) =>
+      mdCalibrationApi.deleteSession(sessionId),
+    onSuccess: (_data, { machineId }) => {
+      setScannedMachines((current) => current.filter((entry) => entry.machine.id !== machineId));
+      setHiddenMachineIds((current) => new Set(current).add(machineId));
+      queryClient.setQueryData<MdCalibrationMachineDto[]>(
+        ['md-calibration', 'today'],
+        (current) => current?.filter((entry) => entry.machine.id !== machineId),
+      );
+      void queryClient.invalidateQueries({ queryKey: ['md-calibration'] });
+      setActionError(null);
+    },
+    onError: showActionError,
+  });
   const createSession = useMutation({
     mutationFn: ({ machineId }: { machineId: string; machine: MdMachineDto }) =>
       mdCalibrationApi.createSession(machineId),
@@ -576,6 +591,7 @@ export function MdCalibrationPage() {
   const pending =
     lookupMachine.isPending ||
     createSession.isPending ||
+    deleteSession.isPending ||
     uploadPhoto.isPending;
   const finishedMachines = machineEntries.filter(
     ({ session }) =>
@@ -721,18 +737,22 @@ export function MdCalibrationPage() {
                 type="button"
                 disabled={pending || !selectedMachine}
                 onClick={() => {
+                  const target = selectedMachine;
                   const remaining = machineEntries.filter(
-                    ({ machine }) => machine.id !== selectedMachine.machine.id,
+                    ({ machine }) => machine.id !== target.machine.id,
                   );
-                  setHiddenMachineIds((current) =>
-                    new Set(current).add(selectedMachine.machine.id),
+                  deleteSession.mutate(
+                    { sessionId: target.session.id, machineId: target.machine.id },
+                    {
+                      onSuccess: () => {
+                        setSelectedMachineId(remaining[0]?.machine.id ?? null);
+                      },
+                    },
                   );
-                  setSelectedMachineId(remaining[0]?.machine.id ?? null);
-                  setActionError(null);
                 }}
                 className="border-line text-fail min-h-11 rounded-lg border px-3 text-sm font-semibold disabled:opacity-50"
               >
-                Hapus Mesin
+                {deleteSession.isPending ? 'Menghapus…' : 'Hapus Mesin'}
               </button>
             </div>
           </div>

@@ -2,11 +2,13 @@ import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tansta
 import type {
   ApiSuccess,
   ChecklistDto,
+  ChecklistType,
   DefectOptionDto,
   ModelOptionDto,
   TodayDto,
 } from '@rqc/shared';
 import type {
+  AddCellsInput,
   CellSelection,
   UpdateCellInput,
   UpdateFindingInput,
@@ -29,7 +31,8 @@ function send<T = ChecklistDto>(method: string, path: string, body?: object | Fo
 }
 
 export const workloadApi = {
-  addCells: (cells: CellSelection[]) => send('POST', 'daily', { cells }),
+  addCells: (input: CellSelection[] | AddCellsInput) =>
+    send('POST', 'daily', Array.isArray(input) ? { cells: input } : input),
   removeCell: (id: string) => send<ChecklistDto | null>('DELETE', `cells/${id}`),
   updateCell: (id: string, input: UpdateCellInput) => send('PATCH', `cells/${id}`, input),
   updateItem: (id: string, input: UpdateItemInput) => send('PATCH', `items/${id}`, input),
@@ -78,11 +81,16 @@ export function useDefectOptions() {
   });
 }
 
-export function useToday(enabled = true) {
+export function useToday(enabled = true, type?: ChecklistType) {
   return useQuery({
-    queryKey: TODAY_KEY,
+    queryKey: [...TODAY_KEY, type ?? 'default'],
     queryFn: async ({ signal }) =>
-      (await apiRequest<TodayDto>('/workload/today', { signal })).data,
+      (
+        await apiRequest<TodayDto>(
+          type ? `/workload/today?type=${encodeURIComponent(type)}` : '/workload/today',
+          { signal },
+        )
+      ).data,
     enabled,
   });
 }
@@ -97,8 +105,15 @@ export function useChecklist(id: string) {
 
 export function storeChecklist(queryClient: QueryClient, checklist: ChecklistDto): void {
   queryClient.setQueryData(checklistKey(checklist.id), checklist);
-  queryClient.setQueryData<TodayDto>(TODAY_KEY, (today) =>
+  queryClient.setQueryData<TodayDto>([...TODAY_KEY, checklist.checklistType], (today) =>
     today && today.date === checklist.date ? { ...today, checklist } : today,
+  );
+  queryClient.setQueryData<TodayDto>([...TODAY_KEY, 'default'], (today) =>
+    today &&
+    today.date === checklist.date &&
+    (!today.checklist || today.checklist.checklistType === checklist.checklistType)
+      ? { ...today, checklist }
+      : today,
   );
   void queryClient.invalidateQueries({ queryKey: HISTORY_KEY });
 }

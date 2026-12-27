@@ -4,7 +4,7 @@ import QRCode from 'qrcode';
 import { useEffect, useState } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { errorMessage, apiRequest } from '@/lib/api-client';
+import { apiRequest, apiUrl, errorMessage } from '@/lib/api-client';
 import type { Column, Field } from '@/features/admin/master-manager';
 import { MasterManager } from '@/features/admin/master-manager';
 
@@ -192,16 +192,22 @@ export function MdMachineImportPage() {
         }}
       >
         <label className="min-w-60 flex-1 space-y-2 text-sm font-medium">
-          File Excel (.xlsx)
+          File CSV / Excel (.csv, .xlsx)
           <input
             type="file"
-            accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel"
             onChange={(event) => setFile(event.target.files?.[0] ?? null)}
             className="border-line block w-full rounded-lg border p-2"
           />
         </label>
         <Button type="submit" disabled={!file || importMachines.isPending}>
           {importMachines.isPending ? 'Mengimpor…' : 'Import Mesin'}
+        </Button>
+        <Button asChild variant="outline">
+          <a href={apiUrl('/admin/md-machines/template?format=xlsx')}>Template Excel</a>
+        </Button>
+        <Button asChild variant="outline">
+          <a href={apiUrl('/admin/md-machines/template?format=csv')}>Template CSV</a>
         </Button>
         {importMachines.data && (
           <p role="status" className="basis-full text-sm text-green-700">

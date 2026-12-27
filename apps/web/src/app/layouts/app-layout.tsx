@@ -1,7 +1,9 @@
-import { Link, NavLink, Outlet, useMatches } from 'react-router';
+import { checklistMenuByType, checklistMenuForArea } from '@rqc/shared';
+import { Link, NavLink, Outlet, useLocation, useMatches } from 'react-router';
 
 import { PwaUpdatePrompt } from '@/components/feedback/pwa-update-prompt';
 import { ChevronLeftIcon, ClockIcon, HomeIcon, UserIcon } from '@/components/ui/icons';
+import { useMe } from '@/features/auth/use-auth';
 import { cn } from '@/lib/utils';
 
 const NAV_ITEMS = [
@@ -19,6 +21,15 @@ const appEnv = import.meta.env.VITE_APP_ENV;
 
 export function AppLayout() {
   const handle = useMatches().at(-1)?.handle as RouteHandle | undefined;
+  const { pathname, search } = useLocation();
+  const { data: user } = useMe();
+  const requestedType = new URLSearchParams(search).get('type');
+  const title =
+    pathname === '/workload'
+      ? (checklistMenuByType(requestedType)?.label ??
+        checklistMenuForArea(user?.area)?.label ??
+        handle?.title)
+      : handle?.title;
 
   return (
     <>
@@ -33,7 +44,7 @@ export function AppLayout() {
               <ChevronLeftIcon />
             </Link>
           )}
-          <h1 className="mr-auto text-xl font-bold">{handle?.title}</h1>
+          <h1 className="mr-auto text-xl font-bold">{title}</h1>
           {appEnv && appEnv !== 'production' && (
             <span className="rounded border border-white/40 px-2 py-0.5 text-xs">{appEnv}</span>
           )}

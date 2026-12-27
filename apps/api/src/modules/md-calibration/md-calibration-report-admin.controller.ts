@@ -16,6 +16,8 @@ import type { Response } from 'express';
 import {
   type MdCalibrationAdminCreateInput,
   mdCalibrationAdminCreateSchema,
+  type MdCalibrationAdminFacetQuery,
+  mdCalibrationAdminFacetQuerySchema,
   type MdCalibrationAdminQuery,
   mdCalibrationAdminQuerySchema,
   type MdCalibrationAdminUpdateInput,
@@ -39,6 +41,14 @@ export class MdCalibrationReportAdminController {
     query: MdCalibrationAdminQuery,
   ) {
     return this.calibration.listCalibrationReport(query);
+  }
+
+  @Get('facets')
+  facets(
+    @Query(new ZodValidationPipe(mdCalibrationAdminFacetQuerySchema))
+    query: MdCalibrationAdminFacetQuery,
+  ) {
+    return this.calibration.listCalibrationFacets(query);
   }
 
   @Get('options')

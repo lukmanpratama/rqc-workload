@@ -15,9 +15,16 @@ export async function syncDraftCells(db: Database, today: string): Promise<void>
 
   await db.transaction(async (tx) => {
     await tx.execute(sql`
-      DELETE FROM checklist_items AS item USING activity_schedules AS schedule
-      WHERE schedule.id = item.activity_schedule_id AND NOT schedule.is_active
-        AND item.result IS NULL AND item.daily_cell_check_id IN (${drafts})`);
+      DELETE FROM checklist_items AS item
+      USING activity_schedules AS schedule, activities AS activity,
+        daily_cell_checks AS cell, daily_checklists AS checklist
+      WHERE schedule.id = item.activity_schedule_id
+        AND activity.id = schedule.activity_id
+        AND cell.id = item.daily_cell_check_id
+        AND checklist.id = cell.daily_checklist_id
+        AND item.result IS NULL
+        AND item.daily_cell_check_id IN (${drafts})
+        AND (NOT schedule.is_active OR activity.checklist_type <> checklist.checklist_type)`);
 
     await tx.execute(sql`
       UPDATE checklist_items AS item SET
@@ -37,9 +44,11 @@ export async function syncDraftCells(db: Database, today: string): Promise<void>
            FROM jsonb_array_elements(activity.details)),
         activity.type
       FROM (${drafts}) AS draft
+      JOIN daily_cell_checks AS cell ON cell.id = draft.id
+      JOIN daily_checklists AS checklist ON checklist.id = cell.daily_checklist_id
       CROSS JOIN activity_schedules AS schedule
       JOIN activities AS activity ON activity.id = schedule.activity_id
-      WHERE schedule.is_active
+      WHERE schedule.is_active AND activity.checklist_type = checklist.checklist_type
       ON CONFLICT (daily_cell_check_id, activity_schedule_id) DO NOTHING`);
   });
 }

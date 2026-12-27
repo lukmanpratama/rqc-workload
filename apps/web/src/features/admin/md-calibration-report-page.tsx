@@ -14,15 +14,49 @@ import type {
   MdMachineCondition,
   PaginationMeta,
 } from '@rqc/shared';
-import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 import { inputClass, labelClass } from '@/components/forms/field-styles';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { exportUrl } from '@/features/admin/admin-api';
+import { AdminActionButton, ModalCloseButton } from '@/features/admin/admin-ui';
+import { ColumnFilterMenu } from '@/features/admin/master-manager';
 import { apiRequest, apiUrl, errorMessage } from '@/lib/api-client';
 
-const PAGE_SIZE = 25;
+const PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
+
+type MdSortKey = 'date' | 'serialNumber' | 'factory' | 'rqc' | 'status';
+
+interface FacetOption {
+  value: string;
+  label?: string;
+  count: number;
+}
+
+interface MdCalibrationFacetsDto {
+  dates: FacetOption[];
+  serials: FacetOption[];
+  factories: FacetOption[];
+  rqcs: FacetOption[];
+  statuses: FacetOption[];
+}
+
+const FILTERABLE_COLUMNS: { key: MdSortKey; label: string }[] = [
+  { key: 'date', label: 'Tanggal' },
+  { key: 'serialNumber', label: 'Serial Number' },
+  { key: 'factory', label: 'Factory / Cell' },
+  { key: 'rqc', label: 'RQC' },
+];
+
+const INITIAL_COLUMN_FILTERS: Record<MdSortKey, string[] | null> = {
+  date: null,
+  serialNumber: null,
+  factory: null,
+  rqc: null,
+  status: null,
+};
 
 const SLOT_OPTIONS = Array.from({ length: 10 }, (_, index) => {
   const start = 7 + index;
@@ -362,7 +396,6 @@ function CalibrationDialog({
   onUpdatedRow: (row: MdCalibrationAdminDto, message: string) => void;
   onCreated: (message: string) => void;
 }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const queryClient = useQueryClient();
   const [form, setForm] = useState<CreateFormState>(() => emptyCreateForm());
   const [slotNotice, setSlotNotice] = useState<string | null>(null);
@@ -407,28 +440,29 @@ function CalibrationDialog({
   });
 
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (dialog && !dialog.open) dialog.showModal();
-    return () => {
-      if (dialog?.open) dialog.close();
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
     };
-  }, []);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onClose]);
 
   const submitCreate = (event: FormEvent) => {
     event.preventDefault();
     createMutation.mutate();
   };
 
-  return (
-    <dialog
-      ref={dialogRef}
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
       aria-labelledby="md-calibration-dialog-title"
-      onClose={onClose}
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
-      className="border-line bg-surface text-ink m-auto max-h-[90dvh] w-[min(64rem,calc(100%-2rem))] overflow-y-auto rounded-xl border p-5 shadow-xl backdrop:bg-black/50"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
     >
+      <div className="border-line bg-surface text-ink max-h-[90dvh] w-[min(64rem,100%)] overflow-y-auto rounded-xl border p-5 shadow-xl">
       {modal.mode === 'view' ? (
         <div className="space-y-4">
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -441,7 +475,10 @@ function CalibrationDialog({
                 {modal.row.completedSlots} / {modal.row.totalSlots} jam selesai
               </p>
             </div>
-            <Badge tone={statusTone(modal.row.status)}>{statusLabel(modal.row.status)}</Badge>
+            <div className="flex items-center gap-2">
+              <Badge tone={statusTone(modal.row.status)}>{statusLabel(modal.row.status)}</Badge>
+              <ModalCloseButton onClick={onClose} />
+            </div>
           </div>
 
           <dl className="border-line bg-canvas/50 grid gap-3 rounded-xl border p-3 text-sm sm:grid-cols-3">
@@ -558,9 +595,7 @@ function CalibrationDialog({
                 {modal.row.date} · {modal.row.rqcName} ({modal.row.rqcNik}) · Pilih jam untuk mengubah hasil.
               </p>
             </div>
-            <Button variant="outline" onClick={onClose}>
-              Tutup
-            </Button>
+            <ModalCloseButton onClick={onClose} />
           </div>
 
           {slotNotice && (
@@ -584,9 +619,12 @@ function CalibrationDialog({
         </div>
       ) : (
         <form onSubmit={submitCreate} className="grid gap-3 sm:grid-cols-2">
-          <h3 id="md-calibration-dialog-title" className="text-lg font-bold sm:col-span-2">
-            Tambah Data Kalibrasi MD
-          </h3>
+          <div className="flex items-start justify-between gap-3 sm:col-span-2">
+            <h3 id="md-calibration-dialog-title" className="text-lg font-bold">
+              Tambah Data Kalibrasi MD
+            </h3>
+            <ModalCloseButton onClick={onClose} />
+          </div>
 
           <div>
             <label htmlFor="mc-machine" className={labelClass}>
@@ -796,7 +834,9 @@ function CalibrationDialog({
           </div>
         </form>
       )}
-    </dialog>
+      </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -807,8 +847,21 @@ export function MdCalibrationReportPage() {
   const [to, setTo] = useState('');
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<number>(25);
+  const [sort, setSort] = useState<{ sortBy: '' | MdSortKey; sortOrder: 'asc' | 'desc' }>({
+    sortBy: '',
+    sortOrder: 'asc',
+  });
+  const [columnFilters, setColumnFilters] =
+    useState<Record<MdSortKey, string[] | null>>(INITIAL_COLUMN_FILTERS);
+  const [openFilterKey, setOpenFilterKey] = useState<MdSortKey | null>(null);
+  const [openFilterAnchor, setOpenFilterAnchor] = useState<HTMLButtonElement | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [notice, setNotice] = useState<{ text: string; error: boolean } | null>(null);
+  const [confirmState, setConfirmState] = useState<{
+    message: string;
+    onConfirm: () => void;
+  } | null>(null);
   const [modal, setModal] = useState<
     | { mode: 'create' }
     | { mode: 'view'; row: MdCalibrationAdminDto }
@@ -817,17 +870,41 @@ export function MdCalibrationReportPage() {
   >(null);
   const pageCheckboxRef = useRef<HTMLInputElement>(null);
 
-  const params = new URLSearchParams({
-    page: String(page),
-    limit: String(PAGE_SIZE),
-  });
-  if (search.trim()) params.set('q', search.trim());
-  if (from) params.set('from', from);
-  if (to) params.set('to', to);
-  if (status) params.set('status', status);
+  const params = useMemo(() => {
+    const sp = new URLSearchParams({
+      page: String(page),
+      limit: String(pageSize),
+    });
+    if (search.trim()) sp.set('q', search.trim());
+    if (from) sp.set('from', from);
+    if (to) sp.set('to', to);
+    if (status) sp.set('status', status);
+    if (sort.sortBy) {
+      sp.set('sortBy', sort.sortBy);
+      sp.set('sortOrder', sort.sortOrder);
+    }
+    if (columnFilters.date) sp.set('filterDate', JSON.stringify(columnFilters.date));
+    if (columnFilters.serialNumber)
+      sp.set('filterSerial', JSON.stringify(columnFilters.serialNumber));
+    if (columnFilters.factory) sp.set('filterFactory', JSON.stringify(columnFilters.factory));
+    if (columnFilters.rqc) sp.set('filterRqc', JSON.stringify(columnFilters.rqc));
+    if (columnFilters.status) sp.set('filterStatus', JSON.stringify(columnFilters.status));
+    return sp;
+  }, [page, pageSize, search, from, to, status, sort, columnFilters]);
 
   const report = useQuery({
-    queryKey: ['admin', 'md-calibrations', page, search, from, to, status],
+    queryKey: [
+      'admin',
+      'md-calibrations',
+      page,
+      pageSize,
+      search,
+      from,
+      to,
+      status,
+      sort,
+      columnFilters,
+    ],
     placeholderData: keepPreviousData,
     queryFn: async ({ signal }): Promise<CalibrationPage> => {
       const response = await apiRequest<MdCalibrationAdminDto[]>(
@@ -835,6 +912,23 @@ export function MdCalibrationReportPage() {
         { signal },
       );
       return { items: response.data, meta: response.meta! };
+    },
+  });
+
+  const facets = useQuery({
+    queryKey: ['admin', 'md-calibrations', 'facets', { search, from, to, status }],
+    queryFn: async ({ signal }) => {
+      const sp = new URLSearchParams();
+      if (search.trim()) sp.set('q', search.trim());
+      if (from) sp.set('from', from);
+      if (to) sp.set('to', to);
+      if (status) sp.set('status', status);
+      return (
+        await apiRequest<MdCalibrationFacetsDto>(
+          `/admin/md-calibrations/facets?${sp.toString()}`,
+          { signal },
+        )
+      ).data;
     },
   });
 
@@ -905,24 +999,50 @@ export function MdCalibrationReportPage() {
   };
 
   const deleteRow = (row: MdCalibrationAdminDto) => {
-    if (
-      !window.confirm(
-        `Hapus seluruh data kalibrasi ${row.serialNumber} tanggal ${row.date}?`,
-      )
-    ) {
-      return;
-    }
-    setNotice(null);
-    removeOne.mutate(row.id);
+    setConfirmState({
+      message: `Hapus seluruh data kalibrasi ${row.serialNumber} tanggal ${row.date}?`,
+      onConfirm: () => {
+        setNotice(null);
+        removeOne.mutate(row.id);
+      },
+    });
   };
 
   const deleteSelected = () => {
     const ids = [...selectedIds];
     if (ids.length === 0) return;
-    if (!window.confirm(`Hapus ${ids.length} data kalibrasi yang dipilih?`)) return;
-    setNotice(null);
-    removeSelected.mutate(ids);
+    setConfirmState({
+      message: `Hapus ${ids.length} data kalibrasi yang dipilih?`,
+      onConfirm: () => {
+        setNotice(null);
+        removeSelected.mutate(ids);
+      },
+    });
   };
+
+  const sortBy = (key: MdSortKey) => {
+    setSort((current) => ({
+      sortBy: key,
+      sortOrder: current.sortBy === key && current.sortOrder === 'asc' ? 'desc' : 'asc',
+    }));
+    setPage(1);
+  };
+
+  const optionsFor = (key: MdSortKey): FacetOption[] => {
+    const data = facets.data;
+    if (!data) return [];
+    const map: Record<MdSortKey, FacetOption[]> = {
+      date: data.dates,
+      serialNumber: data.serials,
+      factory: data.factories,
+      rqc: data.rqcs,
+      status: data.statuses,
+    };
+    return map[key];
+  };
+
+  const hasHeaderFilters = Object.values(columnFilters).some((v) => v !== null);
+  const meta = report.data?.meta;
 
   return (
     <section className="space-y-5">
@@ -1041,6 +1161,55 @@ export function MdCalibrationReportPage() {
         </p>
       )}
 
+      {hasHeaderFilters && (
+        <div className="bg-accent-soft flex items-center justify-between rounded-lg px-3 py-2 text-xs">
+          <span className="text-accent font-medium">Filter header kolom sedang aktif.</span>
+          <button
+            type="button"
+            className="text-accent font-semibold underline"
+            onClick={() => {
+              setColumnFilters(INITIAL_COLUMN_FILTERS);
+              setPage(1);
+            }}
+          >
+            Reset filter kolom
+          </button>
+        </div>
+      )}
+
+      {confirmState &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Konfirmasi hapus"
+            onClick={(event) => {
+              if (event.target === event.currentTarget) setConfirmState(null);
+            }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          >
+            <div className="border-line bg-surface w-full max-w-md space-y-4 rounded-xl border p-5 shadow-xl">
+              <p className="text-sm font-medium">{confirmState.message}</p>
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" onClick={() => setConfirmState(null)}>
+                  Batal
+                </Button>
+                <Button
+                  className="bg-fail hover:bg-fail/90 text-white"
+                  onClick={() => {
+                    const run = confirmState.onConfirm;
+                    setConfirmState(null);
+                    run();
+                  }}
+                >
+                  Hapus
+                </Button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
+
       {modal && (
         <CalibrationDialog
           key={modal.mode === 'create' ? 'create' : `${modal.mode}-${modal.row.id}`}
@@ -1071,23 +1240,177 @@ export function MdCalibrationReportPage() {
                   onChange={togglePageSelection}
                 />
               </th>
-              {[
-                'Tanggal',
-                'Serial Number',
-                'Factory / Cell',
-                'RQC',
-                'Acrylic',
-                'Ferrous',
-                'Ferrous & Acrylic',
-                'Non Ferrous',
-                'Conditional Machine',
-                'Status',
-                'Aksi',
-              ].map((heading) => (
-                <th key={heading} scope="col" className="border-line border-b px-3 py-3 font-semibold">
-                  {heading}
+              {FILTERABLE_COLUMNS.map(({ key, label }) => (
+                <th
+                  key={key}
+                  scope="col"
+                  aria-sort={
+                    sort.sortBy === key
+                      ? sort.sortOrder === 'asc'
+                        ? 'ascending'
+                        : 'descending'
+                      : 'none'
+                  }
+                  className="border-line relative border-b px-3 py-3 font-semibold whitespace-nowrap"
+                >
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      className="hover:text-ink inline-flex items-center gap-1"
+                      onClick={() => sortBy(key)}
+                    >
+                      {label}
+                      <span
+                        aria-hidden="true"
+                        className={sort.sortBy === key ? 'text-accent' : 'text-muted'}
+                      >
+                        {sort.sortBy === key ? (sort.sortOrder === 'asc' ? '↑' : '↓') : '↕'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Filter ${label}`}
+                      aria-expanded={openFilterKey === key}
+                      onClick={(event) => {
+                        if (openFilterKey === key) {
+                          setOpenFilterKey(null);
+                          setOpenFilterAnchor(null);
+                        } else {
+                          setOpenFilterKey(key);
+                          setOpenFilterAnchor(event.currentTarget);
+                        }
+                      }}
+                      className={
+                        columnFilters[key] !== null ? 'text-accent' : 'text-muted hover:text-ink'
+                      }
+                    >
+                      <svg viewBox="0 0 16 16" aria-hidden="true" className="size-3 fill-current">
+                        <path d="M1 2h14L9.5 8v4.5l-3 1V8L1 2Z" />
+                      </svg>
+                    </button>
+                  </div>
+                  {openFilterKey === key && (
+                    <ColumnFilterMenu
+                      key={`${key}-${facets.isPending}`}
+                      header={label}
+                      options={optionsFor(key)}
+                      selectedValues={columnFilters[key]}
+                      currentSort={sort.sortBy === key ? sort.sortOrder : null}
+                      anchorElement={openFilterAnchor}
+                      loading={facets.isPending}
+                      loadError={facets.error}
+                      onSort={(order) => {
+                        setSort({ sortBy: key, sortOrder: order });
+                        setPage(1);
+                        setOpenFilterKey(null);
+                        setOpenFilterAnchor(null);
+                      }}
+                      onCancel={() => {
+                        setOpenFilterKey(null);
+                        setOpenFilterAnchor(null);
+                      }}
+                      onApply={(values) => {
+                        setColumnFilters((current) => ({ ...current, [key]: values }));
+                        setPage(1);
+                        setSelectedIds(new Set());
+                        setOpenFilterKey(null);
+                        setOpenFilterAnchor(null);
+                      }}
+                    />
+                  )}
                 </th>
               ))}
+              {['Acrylic', 'Ferrous', 'Ferrous & Acrylic', 'Non Ferrous', 'Conditional Machine'].map(
+                (heading) => (
+                  <th
+                    key={heading}
+                    scope="col"
+                    className="border-line border-b px-3 py-3 font-semibold"
+                  >
+                    {heading}
+                  </th>
+                ),
+              )}
+              <th
+                scope="col"
+                aria-sort={
+                  sort.sortBy === 'status'
+                    ? sort.sortOrder === 'asc'
+                      ? 'ascending'
+                      : 'descending'
+                    : 'none'
+                }
+                className="border-line relative border-b px-3 py-3 font-semibold whitespace-nowrap"
+              >
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    className="hover:text-ink inline-flex items-center gap-1"
+                    onClick={() => sortBy('status')}
+                  >
+                    Status
+                    <span
+                      aria-hidden="true"
+                      className={sort.sortBy === 'status' ? 'text-accent' : 'text-muted'}
+                    >
+                      {sort.sortBy === 'status' ? (sort.sortOrder === 'asc' ? '↑' : '↓') : '↕'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Filter Status"
+                    aria-expanded={openFilterKey === 'status'}
+                    onClick={(event) => {
+                      if (openFilterKey === 'status') {
+                        setOpenFilterKey(null);
+                        setOpenFilterAnchor(null);
+                      } else {
+                        setOpenFilterKey('status');
+                        setOpenFilterAnchor(event.currentTarget);
+                      }
+                    }}
+                    className={
+                      columnFilters.status !== null ? 'text-accent' : 'text-muted hover:text-ink'
+                    }
+                  >
+                    <svg viewBox="0 0 16 16" aria-hidden="true" className="size-3 fill-current">
+                      <path d="M1 2h14L9.5 8v4.5l-3 1V8L1 2Z" />
+                    </svg>
+                  </button>
+                </div>
+                {openFilterKey === 'status' && (
+                  <ColumnFilterMenu
+                    key={`status-${facets.isPending}`}
+                    header="Status"
+                    options={optionsFor('status')}
+                    selectedValues={columnFilters.status}
+                    currentSort={sort.sortBy === 'status' ? sort.sortOrder : null}
+                    anchorElement={openFilterAnchor}
+                    loading={facets.isPending}
+                    loadError={facets.error}
+                    onSort={(order) => {
+                      setSort({ sortBy: 'status', sortOrder: order });
+                      setPage(1);
+                      setOpenFilterKey(null);
+                      setOpenFilterAnchor(null);
+                    }}
+                    onCancel={() => {
+                      setOpenFilterKey(null);
+                      setOpenFilterAnchor(null);
+                    }}
+                    onApply={(values) => {
+                      setColumnFilters((current) => ({ ...current, status: values }));
+                      setPage(1);
+                      setSelectedIds(new Set());
+                      setOpenFilterKey(null);
+                      setOpenFilterAnchor(null);
+                    }}
+                  />
+                )}
+              </th>
+              <th scope="col" className="border-line border-b px-3 py-3 font-semibold">
+                Aksi
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -1183,29 +1506,20 @@ export function MdCalibrationReportPage() {
                   </span>
                 </td>
                 <td className="whitespace-nowrap px-3 py-3">
-                  <div className="flex gap-1">
-                    <Button
-                      variant="outline"
-                      className="px-2"
-                      onClick={() => setModal({ mode: 'view', row: item })}
-                    >
+                  <div className="flex gap-1.5">
+                    <AdminActionButton onClick={() => setModal({ mode: 'view', row: item })}>
                       Lihat
-                    </Button>
-                    <Button
-                      variant="outline"
-                      className="px-2"
-                      onClick={() => setModal({ mode: 'edit', row: item })}
-                    >
+                    </AdminActionButton>
+                    <AdminActionButton onClick={() => setModal({ mode: 'edit', row: item })}>
                       Ubah
-                    </Button>
-                    <Button
-                      variant="outline"
-                      className="text-fail px-2"
+                    </AdminActionButton>
+                    <AdminActionButton
+                      tone="danger"
                       disabled={removeOne.isPending}
                       onClick={() => deleteRow(item)}
                     >
                       Hapus
-                    </Button>
+                    </AdminActionButton>
                   </div>
                 </td>
               </tr>
@@ -1214,11 +1528,39 @@ export function MdCalibrationReportPage() {
         </table>
       </div>
 
-      <div className="flex items-center justify-between gap-3 text-sm">
-        <p className="text-muted">
-          Halaman {report.data?.meta.page ?? page} dari {Math.max(totalPages, 1)}
-        </p>
-        <div className="flex gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+        <div className="flex items-center gap-2">
+          <label htmlFor="md-cal-page-size" className="text-muted">
+            Tampilkan
+          </label>
+          <select
+            id="md-cal-page-size"
+            aria-label="Jumlah data per halaman"
+            className={`${inputClass} w-20`}
+            value={pageSize}
+            onChange={(event) => {
+              setPageSize(Number(event.target.value));
+              setPage(1);
+            }}
+          >
+            {PAGE_SIZE_OPTIONS.map((size) => (
+              <option key={size} value={size}>
+                {size}
+              </option>
+            ))}
+          </select>
+          <span className="text-muted">
+            {meta
+              ? meta.total === 0
+                ? '0 kalibrasi'
+                : `${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, meta.total)} dari ${meta.total} kalibrasi`
+              : 'Memuat data…'}
+          </span>
+        </div>
+        <div className="flex items-center gap-2">
+          <p className="text-muted">
+            Halaman {meta?.page ?? page} dari {Math.max(totalPages, 1)}
+          </p>
           <button
             type="button"
             className="border-line rounded-lg border px-3 py-2 disabled:opacity-50"

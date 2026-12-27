@@ -7,9 +7,15 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
+  canAccessChecklistType,
   type ChecklistDto,
+  checklistMenuByType,
+  checklistMenuForArea,
   type ChecklistSummaryDto,
+  type ChecklistType,
   type DefectOptionDto,
+  isAllArea,
+  isBottomBuilding,
   MAX_FINDINGS_PER_ITEM,
   MAX_PHOTOS_PER_FINDING,
   MAX_PHOTOS_PER_ITEM,
@@ -42,6 +48,7 @@ import {
   defectPhotos,
   factories,
   poMasters,
+  users,
   validationFindings,
 } from '../../database/schema/index.js';
 import { FileStorageService } from '../file-storage/file-storage.service.js';
@@ -81,16 +88,44 @@ export class WorkloadService {
     }).format(new Date());
   }
 
-  async today(userId: string): Promise<TodayDto> {
+  async today(userId: string, requestedType?: ChecklistType): Promise<TodayDto> {
     const date = this.todayDate();
-    const [row] = await this.db
-      .select({ id: dailyChecklists.id })
+    const [user] = await this.db
+      .select({ area: users.area, building: users.building })
+      .from(users)
+      .where(eq(users.id, userId));
+    const allArea = isAllArea(user?.area);
+    const activeType =
+      requestedType && canAccessChecklistType(user?.area, user?.building, requestedType)
+        ? requestedType
+        : allArea
+          ? undefined
+          : checklistMenuForArea(user?.area, user?.building)?.type;
+
+    const todayRows = await this.db
+      .select({ id: dailyChecklists.id, checklistType: dailyChecklists.checklistType })
       .from(dailyChecklists)
       .where(and(eq(dailyChecklists.userId, userId), eq(dailyChecklists.checklistDate, date)));
-    const [checklist = null] = row ? await this.reader.load([row.id]) : [];
-    const factoryOptions = await this.db.select().from(factories).orderBy(asc(factories.id));
+    const allChecklists = await this.reader.load(todayRows.map((row) => row.id));
+    const checklist = activeType
+      ? (allChecklists.find((item) => item.checklistType === activeType) ?? null)
+      : (allChecklists[0] ?? null);
 
-    return { date, checklist, factories: factoryOptions };
+    const allFactories = await this.db.select().from(factories).orderBy(asc(factories.id));
+    const factoryOptions = !activeType && allArea
+      ? allFactories
+      : allFactories.filter((factory) => {
+          const isBottomType =
+            activeType === 'BOTTOM_HOTPRESS' ||
+            activeType === 'BOTTOM_STOCKFIT' ||
+            activeType === 'BOTTOM_ROLLING_COMPOUND' ||
+            (!activeType && (user?.building ?? '').toLowerCase().startsWith('bottom'));
+          return isBottomType
+            ? factory.name.toLowerCase().startsWith('bottom')
+            : !factory.name.toLowerCase().startsWith('bottom');
+        });
+
+    return { date, checklist, checklists: allChecklists, factories: factoryOptions };
   }
 
   async getOne(userId: string, checklistId: string): Promise<ChecklistDto> {
@@ -132,6 +167,7 @@ export class WorkloadService {
         return {
           id: checklist.id,
           date: checklist.date,
+          checklistType: checklist.checklistType,
           status: checklist.status,
           submittedAt: checklist.submittedAt,
           cells: checklist.cells.map((cell) => {
@@ -269,21 +305,51 @@ export class WorkloadService {
     const date = this.todayDate();
 
     const checklistId = await this.db.transaction(async (tx) => {
-      await tx.insert(dailyChecklists).values({ userId, checklistDate: date }).onConflictDoNothing();
+      const [user] = await tx
+        .select({ area: users.area, building: users.building })
+        .from(users)
+        .where(eq(users.id, userId));
+      const canSwitch = isAllArea(user?.area) || isBottomBuilding(user?.building);
+      const menu =
+        canSwitch &&
+        input.checklistType &&
+        canAccessChecklistType(user?.area, user?.building, input.checklistType)
+          ? checklistMenuByType(input.checklistType)
+          : checklistMenuForArea(user?.area, user?.building);
+      if (!menu) {
+        throw new UnprocessableEntityException(
+          `Area "${user?.area || '-'}" tidak memiliki checklist RQC.`,
+        );
+      }
+
+      await tx
+        .insert(dailyChecklists)
+        .values({ userId, checklistDate: date, checklistType: menu.type })
+        .onConflictDoNothing();
       const [checklist] = await tx
-        .select({ id: dailyChecklists.id })
+        .select({ id: dailyChecklists.id, checklistType: dailyChecklists.checklistType })
         .from(dailyChecklists)
-        .where(and(eq(dailyChecklists.userId, userId), eq(dailyChecklists.checklistDate, date)));
-      const { id } = found(checklist);
+        .where(
+          and(
+            eq(dailyChecklists.userId, userId),
+            eq(dailyChecklists.checklistDate, date),
+            eq(dailyChecklists.checklistType, menu.type),
+          ),
+        );
+      const { id, checklistType } = found(checklist);
       await this.lockChecklist(tx, userId, id);
 
       const schedules = await tx
         .select({ schedule: activitySchedules, activity: activities })
         .from(activitySchedules)
         .innerJoin(activities, eq(activities.id, activitySchedules.activityId))
-        .where(eq(activitySchedules.isActive, true));
+        .where(
+          and(eq(activitySchedules.isActive, true), eq(activities.checklistType, checklistType)),
+        );
       if (schedules.length === 0) {
-        throw new UnprocessableEntityException('Master checklist belum diisi. Hubungi Admin.');
+        throw new UnprocessableEntityException(
+          `Master checklist ${menu.label} belum diisi. Hubungi Admin.`,
+        );
       }
 
       const factoryIds = (await tx.select({ id: factories.id }).from(factories)).map((f) => f.id);
@@ -395,7 +461,64 @@ export class WorkloadService {
     return this.mutate(userId, this.ofCell(cellCheckId), async (tx) => {
       let values = { poNumber: '', article: '', model: '', destination: '' };
 
-      if ('model' in input) {
+      if ('area' in input && 'models' in input) {
+        const uniqueModels = [...new Set(input.models.map((item) => item.trim()).filter(Boolean))];
+        if (uniqueModels.length > 0) {
+          const foundModels = await tx
+            .selectDistinct({ model: poMasters.model })
+            .from(poMasters)
+            .where(inArray(poMasters.model, uniqueModels));
+          const foundSet = new Set(foundModels.map((item) => item.model));
+          const missing = uniqueModels.find((item) => !foundSet.has(item));
+          if (missing) {
+            throw new UnprocessableEntityException(`Model "${missing}" tidak ditemukan di master`);
+          }
+        }
+        const [current] = await tx
+          .select({ areaModels: dailyCellChecks.areaModels })
+          .from(dailyCellChecks)
+          .where(eq(dailyCellChecks.id, cellCheckId));
+        const nextAreaModels: Record<string, string> = { ...(current?.areaModels ?? {}) };
+        if (uniqueModels.length > 0) {
+          nextAreaModels[input.area] = uniqueModels.join(', ');
+        } else {
+          delete nextAreaModels[input.area];
+        }
+        const allModels = [
+          ...new Set(
+            Object.values(nextAreaModels).flatMap((text) =>
+              text
+                .split(',')
+                .map((item) => item.trim())
+                .filter(Boolean),
+            ),
+          ),
+        ];
+        await tx
+          .update(dailyCellChecks)
+          .set({
+            areaModels: nextAreaModels,
+            model: allModels.join(', '),
+          })
+          .where(eq(dailyCellChecks.id, cellCheckId));
+        return;
+      }
+
+      if ('models' in input) {
+        const uniqueModels = [...new Set(input.models.map((item) => item.trim()).filter(Boolean))];
+        if (uniqueModels.length > 0) {
+          const foundModels = await tx
+            .selectDistinct({ model: poMasters.model })
+            .from(poMasters)
+            .where(inArray(poMasters.model, uniqueModels));
+          const foundSet = new Set(foundModels.map((item) => item.model));
+          const missing = uniqueModels.find((item) => !foundSet.has(item));
+          if (missing) {
+            throw new UnprocessableEntityException(`Model "${missing}" tidak ditemukan di master`);
+          }
+          values = { poNumber: '', article: '', model: uniqueModels.join(', '), destination: '' };
+        }
+      } else if ('model' in input) {
         if (input.model !== null) {
           const [model] = await tx
             .select({ model: poMasters.model })
@@ -517,6 +640,7 @@ export class WorkloadService {
           detailResults: checklistItems.detailResults,
           result: checklistItems.result,
           remarks: checklistItems.remarks,
+          supervisor: checklistItems.supervisor,
         })
         .from(checklistItems)
         .where(eq(checklistItems.id, itemId));
@@ -540,13 +664,16 @@ export class WorkloadService {
       }
 
       const remarks = input.remarks ?? existing.remarks;
+      const supervisor = input.supervisor ?? existing.supervisor;
+      const allowed = remarksAllowed(type, result);
       await tx
         .update(checklistItems)
         .set({
           detailResults,
           result,
-          // Remarks yang tidak berlaku untuk hasil ini dikosongkan.
-          remarks: remarksAllowed(type, result) ? remarks : '',
+          // Remarks dan pengawas yang tidak berlaku untuk hasil ini dikosongkan.
+          remarks: allowed ? remarks : '',
+          supervisor: allowed ? supervisor : '',
         })
         .where(eq(checklistItems.id, itemId));
 

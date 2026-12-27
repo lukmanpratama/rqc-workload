@@ -38,7 +38,14 @@ export class AuthService {
     }
 
     this.throttle.recordSuccess(ip, nik);
-    return { id: user.id, nik: user.nik, name: user.name, role: user.role };
+    return {
+      id: user.id,
+      nik: user.nik,
+      name: user.name,
+      role: user.role,
+      building: user.building,
+      area: user.area,
+    };
   }
 
   /**

@@ -57,6 +57,34 @@
       "when": 1797412333461,
       "tag": "0007_md-machine-workbook-fields",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797910140968,
+      "tag": "0008_multi_model_column",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797919188415,
+      "tag": "0009_area_models_and_supervisor",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797990194232,
+      "tag": "0010_user_building_area_and_checklist_type",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798002011819,
+      "tag": "0011_checklist_unique_per_type",
+      "breakpoints": true
     }
   ]
 }

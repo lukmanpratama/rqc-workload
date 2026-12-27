@@ -5,6 +5,8 @@ export interface UserMasterDto {
   nik: string;
   name: string;
   role: UserRole;
+  building: string;
+  area: string;
   isActive: boolean;
 }
 
@@ -61,6 +63,13 @@ export interface AdminCellRowDto {
   pending: number;
 }
 
+export interface AdminFindingDto {
+  id: string;
+  defectName: string;
+  qty: number | null;
+  photos: string[];
+}
+
 export interface AdminItemDto {
   id: string;
   startTime: string;
@@ -72,7 +81,10 @@ export interface AdminItemDto {
   type: 'STANDARD' | 'VALIDATION';
   result: 'OK' | 'NOT_OK' | 'NA' | null;
   remarks: string;
+  supervisor: string;
   findingCount: number;
+  photos: string[];
+  findings: AdminFindingDto[];
 }
 
 export interface AdminCellDetailDto extends AdminCellRowDto {
@@ -80,4 +92,19 @@ export interface AdminCellDetailDto extends AdminCellRowDto {
   model: string;
   destination: string;
   items: AdminItemDto[];
+}
+
+export interface AdminFindingRowDto {
+  id: string;
+  date: string;
+  factory: string;
+  cell: string;
+  nik: string;
+  rqc: string;
+  area: string;
+  process: string;
+  title: string;
+  defectName: string;
+  qty: number | null;
+  photos: string[];
 }

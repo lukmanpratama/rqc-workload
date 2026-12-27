@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const api = vi.hoisted(() => ({
@@ -127,7 +127,7 @@ describe('MD Calibration admin report', () => {
     expect(screen.getByText('Temuan metal')).toBeTruthy();
     expect(screen.getByAltText('Foto checklist SN-001')).toBeTruthy();
     expect(api.apiUrl).toHaveBeenCalledWith('/admin/md-calibrations/photos/photo-1');
-    fireEvent.click(screen.getByRole('button', { name: 'Tutup' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tutup modal' }));
 
     fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'SUBMITTED' } });
     await waitFor(() =>
@@ -169,9 +169,11 @@ describe('MD Calibration admin report', () => {
         expect.objectContaining({ method: 'PATCH' }),
       ),
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Tutup' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tutup modal' }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Hapus' }));
+    const confirmDialog = await screen.findByRole('dialog', { name: 'Konfirmasi hapus' });
+    fireEvent.click(within(confirmDialog).getByRole('button', { name: 'Hapus' }));
     await waitFor(() =>
       expect(api.apiRequest).toHaveBeenCalledWith('/admin/md-calibrations/session-1', {
         method: 'DELETE',

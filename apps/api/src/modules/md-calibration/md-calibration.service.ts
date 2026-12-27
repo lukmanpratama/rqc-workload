@@ -36,6 +36,7 @@ import {
 import type {
   AdminListQuery,
   MdCalibrationAdminCreateInput,
+  MdCalibrationAdminFacetQuery,
   MdCalibrationAdminQuery,
   MdCalibrationAdminUpdateInput,
   MdCalibrationHistoryQuery,
@@ -57,8 +58,10 @@ import {
   mdMachines,
   users,
 } from '../../database/schema/index.js';
+import { decodeCsv, readCsv } from '../../database/seed/csv-reader.js';
 import { readFirstSheet } from '../../database/seed/xlsx-reader.js';
 import { toCsv } from '../admin/csv.js';
+import { toXlsx } from '../admin/xlsx.js';
 import { FileStorageService } from '../file-storage/file-storage.service.js';
 
 const CALIBRATION_HOURS = Array.from({ length: 10 }, (_, index) => {
@@ -763,8 +766,7 @@ export class MdCalibrationService {
     return new PaginatedResult(items, query.page, query.limit, total?.value ?? 0);
   }
 
-  private buildSessionReportFilters(query: MdCalibrationAdminQuery) {
-    const pattern = query.q ? `%${query.q.replace(/[\\%_]/g, '\\$&')}%` : '';
+  private statusSql(status: string) {
     const anyPointSql = sql`(
       ${mdCalibrationSlots.submittedAt} is not null
       or ${mdCalibrationSlots.acrylic} is not null
@@ -773,38 +775,70 @@ export class MdCalibrationService {
       or ${mdCalibrationSlots.nonFerrous} is not null
       or ${mdCalibrationSlots.conditionalMachine} is not null
     )`;
-    const statusFilter =
-      query.status === 'SUBMITTED'
-        ? sql`exists (
-            select 1 from ${mdCalibrationSlots}
-            where ${mdCalibrationSlots.sessionId} = ${mdCalibrationSessions.id}
-          ) and not exists (
-            select 1 from ${mdCalibrationSlots}
-            where ${mdCalibrationSlots.sessionId} = ${mdCalibrationSessions.id}
-              and ${mdCalibrationSlots.submittedAt} is null
-          )`
-        : query.status === 'NOT_STARTED'
-          ? sql`not exists (
-              select 1 from ${mdCalibrationSlots}
-              where ${mdCalibrationSlots.sessionId} = ${mdCalibrationSessions.id}
-                and ${anyPointSql}
-            )`
-          : query.status === 'IN_PROGRESS'
-            ? sql`exists (
-                select 1 from ${mdCalibrationSlots}
-                where ${mdCalibrationSlots.sessionId} = ${mdCalibrationSessions.id}
-                  and ${anyPointSql}
-              ) and exists (
-                select 1 from ${mdCalibrationSlots}
-                where ${mdCalibrationSlots.sessionId} = ${mdCalibrationSessions.id}
-                  and ${mdCalibrationSlots.submittedAt} is null
-              )`
-            : undefined;
+    if (status === 'SUBMITTED') {
+      return sql`exists (
+        select 1 from ${mdCalibrationSlots}
+        where ${mdCalibrationSlots.sessionId} = ${mdCalibrationSessions.id}
+      ) and not exists (
+        select 1 from ${mdCalibrationSlots}
+        where ${mdCalibrationSlots.sessionId} = ${mdCalibrationSessions.id}
+          and ${mdCalibrationSlots.submittedAt} is null
+      )`;
+    }
+    if (status === 'NOT_STARTED') {
+      return sql`not exists (
+        select 1 from ${mdCalibrationSlots}
+        where ${mdCalibrationSlots.sessionId} = ${mdCalibrationSessions.id}
+          and ${anyPointSql}
+      )`;
+    }
+    if (status === 'IN_PROGRESS') {
+      return sql`exists (
+        select 1 from ${mdCalibrationSlots}
+        where ${mdCalibrationSlots.sessionId} = ${mdCalibrationSessions.id}
+          and ${anyPointSql}
+      ) and exists (
+        select 1 from ${mdCalibrationSlots}
+        where ${mdCalibrationSlots.sessionId} = ${mdCalibrationSessions.id}
+          and ${mdCalibrationSlots.submittedAt} is null
+      )`;
+    }
+    return undefined;
+  }
+
+  private buildSessionReportFilters(
+    query: MdCalibrationAdminFacetQuery &
+      Partial<
+        Pick<
+          MdCalibrationAdminQuery,
+          'filterDate' | 'filterSerial' | 'filterFactory' | 'filterRqc' | 'filterStatus'
+        >
+      >,
+  ) {
+    const pattern = query.q ? `%${query.q.replace(/[\\%_]/g, '\\$&')}%` : '';
+    const statusFilter = query.status ? this.statusSql(query.status) : undefined;
+    const factoryExpr = sql<string>`coalesce(${mdBuildings.name}, ${mdMachines.building}, '')`;
+    const filterStatusList = (query.filterStatus ?? [])
+      .map((s) => this.statusSql(s))
+      .filter((s): s is NonNullable<typeof s> => Boolean(s));
 
     return [
       query.from ? gte(mdCalibrationSessions.calibrationDate, query.from) : undefined,
       query.to ? lte(mdCalibrationSessions.calibrationDate, query.to) : undefined,
       statusFilter,
+      query.filterDate && query.filterDate.length > 0
+        ? inArray(mdCalibrationSessions.calibrationDate, query.filterDate)
+        : undefined,
+      query.filterSerial && query.filterSerial.length > 0
+        ? inArray(mdMachines.serialNumber, query.filterSerial)
+        : undefined,
+      query.filterFactory && query.filterFactory.length > 0
+        ? inArray(factoryExpr, query.filterFactory)
+        : undefined,
+      query.filterRqc && query.filterRqc.length > 0
+        ? inArray(users.name, query.filterRqc)
+        : undefined,
+      filterStatusList.length > 0 ? or(...filterStatusList) : undefined,
       pattern
         ? or(
             ilike(mdMachines.serialNumber, pattern),
@@ -821,6 +855,28 @@ export class MdCalibrationService {
             )`,
           )
         : undefined,
+    ];
+  }
+
+  private sessionReportOrder(sortBy: MdCalibrationAdminQuery['sortBy'], sortOrder: 'asc' | 'desc') {
+    const dir = sortOrder === 'desc' ? desc : asc;
+    const factoryExpr = sql<string>`coalesce(${mdBuildings.name}, ${mdMachines.building}, '')`;
+    if (sortBy === 'date') return [dir(mdCalibrationSessions.calibrationDate), desc(mdCalibrationSessions.createdAt)];
+    if (sortBy === 'serialNumber') return [dir(mdMachines.serialNumber)];
+    if (sortBy === 'factory') return [dir(factoryExpr), dir(mdCells.name)];
+    if (sortBy === 'rqc') return [dir(users.name)];
+    if (sortBy === 'status') {
+      const completedCount = sql<number>`(
+        select count(*) from ${mdCalibrationSlots}
+        where ${mdCalibrationSlots.sessionId} = ${mdCalibrationSessions.id}
+          and ${mdCalibrationSlots.submittedAt} is not null
+      )`;
+      return [dir(completedCount), desc(mdCalibrationSessions.calibrationDate)];
+    }
+    return [
+      desc(mdCalibrationSessions.calibrationDate),
+      desc(mdCalibrationSessions.createdAt),
+      asc(mdMachines.serialNumber),
     ];
   }
 
@@ -976,16 +1032,52 @@ export class MdCalibrationService {
       .where(and(...filters));
     const rows = await this.sessionReportBaseQuery()
       .where(and(...filters))
-      .orderBy(
-        desc(mdCalibrationSessions.calibrationDate),
-        desc(mdCalibrationSessions.createdAt),
-        asc(mdMachines.serialNumber),
-      )
+      .orderBy(...this.sessionReportOrder(query.sortBy, query.sortOrder))
       .limit(query.limit)
       .offset((query.page - 1) * query.limit);
 
     const items = await this.mapAdminSessions(rows);
     return new PaginatedResult(items, query.page, query.limit, countResult[0]?.value ?? 0);
+  }
+
+  async listCalibrationFacets(query: MdCalibrationAdminFacetQuery) {
+    const filters = this.buildSessionReportFilters(query);
+    const rows = await this.sessionReportBaseQuery()
+      .where(and(...filters))
+      .orderBy(desc(mdCalibrationSessions.calibrationDate));
+    const sessions = await this.mapAdminSessions(rows);
+
+    const countOptions = (
+      values: string[],
+      cmp?: (a: string, b: string) => number,
+      labelOf?: (v: string) => string,
+    ) => {
+      const counts = new Map<string, number>();
+      for (const v of values) counts.set(v, (counts.get(v) ?? 0) + 1);
+      return [...counts.entries()]
+        .sort(([a], [b]) => (cmp ? cmp(a, b) : a.localeCompare(b)))
+        .map(([value, total]) => ({
+          value,
+          ...(labelOf ? { label: labelOf(value) } : {}),
+          count: total,
+        }));
+    };
+    const statusLabelMap: Record<string, string> = {
+      NOT_STARTED: 'Belum dimulai',
+      IN_PROGRESS: 'Berjalan',
+      SUBMITTED: 'Selesai',
+    };
+    return {
+      dates: countOptions(sessions.map((s) => s.date), (a, b) => b.localeCompare(a)),
+      serials: countOptions(sessions.map((s) => s.serialNumber)),
+      factories: countOptions(sessions.map((s) => s.factory ?? s.building ?? '')),
+      rqcs: countOptions(sessions.map((s) => s.rqcName)),
+      statuses: countOptions(
+        sessions.map((s) => s.status),
+        undefined,
+        (v) => statusLabelMap[v] ?? v,
+      ),
+    };
   }
 
   async exportCalibrationReportCsv(query: MdCalibrationAdminQuery): Promise<Buffer> {
@@ -1227,6 +1319,37 @@ export class MdCalibrationService {
     return this.adminCalibrationSession(existing.sessionId);
   }
 
+  async removeSession(userId: string, sessionId: string): Promise<{ id: string }> {
+    const storageKeys = await this.db.transaction(async (tx) => {
+      const [existing] = await tx
+        .select({ id: mdCalibrationSessions.id })
+        .from(mdCalibrationSessions)
+        .where(
+          and(
+            eq(mdCalibrationSessions.id, sessionId),
+            eq(mdCalibrationSessions.userId, userId),
+          ),
+        )
+        .limit(1);
+      if (!existing) throw new NotFoundException('Data kalibrasi tidak ditemukan');
+
+      const photos = await tx
+        .select({ storageKey: mdCalibrationSlotPhotos.storageKey })
+        .from(mdCalibrationSlotPhotos)
+        .innerJoin(mdCalibrationSlots, eq(mdCalibrationSlots.id, mdCalibrationSlotPhotos.slotId))
+        .where(eq(mdCalibrationSlots.sessionId, sessionId));
+
+      await tx.delete(mdCalibrationSessions).where(eq(mdCalibrationSessions.id, sessionId));
+      return photos.map((photo) => photo.storageKey);
+    });
+
+    if (storageKeys.length > 0) {
+      await this.storage.remove(storageKeys);
+    }
+
+    return { id: sessionId };
+  }
+
   async removeAdminCalibration(sessionId: string): Promise<{ id: string }> {
     const storageKeys = await this.db.transaction(async (tx) => {
       const [existing] = await tx
@@ -1361,18 +1484,67 @@ export class MdCalibrationService {
     return machine;
   }
 
+  machineTemplate(format: 'csv' | 'xlsx'): Buffer {
+    const headers = [
+      'SERIAL NUMBER',
+      'TYPE MESIN',
+      'AREA CALIBRATION',
+      'FACTORY',
+      'BUILDING',
+      'CELL',
+      'QR CODE',
+      'BARCODE',
+    ];
+    const sample = [
+      ['SN-MD-001', 'HD-380E', 'Assembly', 'Factory 1', 'F1', 'Cell 01', 'SN-MD-001', ''],
+    ];
+    return format === 'xlsx' ? toXlsx(headers, sample, 'Mesin MD') : toCsv(headers, sample);
+  }
+
   async importMachines(
     file: Buffer | undefined,
   ): Promise<{ added: number; updated: number; skipped: number }> {
-    if (!file) throw new BadRequestException('File Excel wajib dilampirkan');
+    if (!file || file.length === 0) {
+      throw new BadRequestException('File CSV atau Excel wajib dilampirkan');
+    }
 
+    const isXlsx = file.length >= 4 && file[0] === 0x50 && file[1] === 0x4b;
     let rows: Record<string, string>[];
-    try {
-      rows = readFirstSheet(file);
-    } catch (error) {
-      throw new BadRequestException(
-        error instanceof Error ? error.message : 'File Excel tidak dapat dibaca',
-      );
+    if (isXlsx) {
+      try {
+        rows = readFirstSheet(file);
+      } catch (error) {
+        throw new BadRequestException(
+          error instanceof Error ? error.message : 'File Excel tidak dapat dibaca',
+        );
+      }
+    } else {
+      const csvRows = readCsv(decodeCsv(file));
+      if (csvRows.length === 0) throw new BadRequestException('File CSV kosong');
+      const keys = Object.keys(csvRows[0]!);
+      const colName = (idx: number) => {
+        let n = idx + 1;
+        let out = '';
+        while (n > 0) {
+          out = String.fromCharCode(65 + ((n - 1) % 26)) + out;
+          n = Math.floor((n - 1) / 26);
+        }
+        return out;
+      };
+      const headerRow: Record<string, string> = {};
+      keys.forEach((k, idx) => {
+        headerRow[colName(idx)] = k;
+      });
+      rows = [
+        headerRow,
+        ...csvRows.map((row) => {
+          const mapped: Record<string, string> = {};
+          keys.forEach((k, idx) => {
+            mapped[colName(idx)] = row[k] ?? '';
+          });
+          return mapped;
+        }),
+      ];
     }
     const headerRowIndex = rows.findIndex((row) => Object.values(row).some((value) => value.trim()));
     if (headerRowIndex < 0) throw new BadRequestException('Sheet Excel kosong');

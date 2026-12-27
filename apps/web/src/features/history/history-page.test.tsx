@@ -37,6 +37,7 @@ function renderHistory() {
       {
         id: 'checklist-1',
         date: '2026-12-17',
+        checklistType: 'BOTTOM_HOTPRESS',
         status: 'DRAFT',
         submittedAt: null,
         totalPoints: 49,

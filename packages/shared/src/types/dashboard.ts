@@ -68,6 +68,7 @@ export interface DashboardChecklistOccurrenceDto {
   rqc: string;
   result: 'OK' | 'NOT_OK' | 'NA' | null;
   remarks: string;
+  supervisor?: string;
   photos: { id: string }[];
   defects: {
     id: string;
@@ -86,10 +87,13 @@ export interface DashboardOverviewDto {
   cell: string;
   /** NIK RQC terpilih, kosong bila semua. */
   rqc: string;
+  /** Model terpilih, kosong bila semua. */
+  model: string;
   result: '' | 'OK' | 'NOT_OK';
   factories: string[];
   cellOptions: number[];
   areaOptions: string[];
+  modelOptions: string[];
   rqcOptions: { nik: string; name: string }[];
   factoryContributions: DashboardContributionDto[];
   areaContributions: DashboardContributionDto[];
@@ -118,6 +122,7 @@ export interface DashboardFindingDto {
   title: string;
   result: 'OK' | 'NOT_OK' | 'NA' | null;
   remarks: string;
+  supervisor?: string;
   photos: { id: string }[];
   findings: {
     id: string;

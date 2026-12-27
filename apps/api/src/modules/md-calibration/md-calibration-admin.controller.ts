@@ -9,9 +9,12 @@ import {
   Patch,
   Post,
   Query,
+  Res,
+  StreamableFile,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { ApiTags } from '@nestjs/swagger';
 import {
@@ -60,6 +63,22 @@ export class MdCalibrationAdminController {
   @ResponseMessage('Mesin Metal Detector dihapus')
   removeMachine(@Param('id', ParseUUIDPipe) id: string) {
     return this.calibration.removeMachine(id);
+  }
+
+  @Get('template')
+  template(
+    @Query('format') format: string | undefined,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const isCsv = format === 'csv';
+    const data = this.calibration.machineTemplate(isCsv ? 'csv' : 'xlsx');
+    response.set({
+      'Content-Type': isCsv
+        ? 'text/csv; charset=utf-8'
+        : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'Content-Disposition': `attachment; filename="template-mesin-md.${isCsv ? 'csv' : 'xlsx'}"`,
+    });
+    return new StreamableFile(data);
   }
 
   @Post('import')

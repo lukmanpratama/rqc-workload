@@ -4,12 +4,19 @@ import { and, eq, inArray, notInArray, notLike, sql } from 'drizzle-orm';
 import {
   CHECKLIST_TEMPLATE,
   FACTORY_NAMES,
+  HOTPRESS_CHECKLIST_TEMPLATE,
   LEGACY_PROCESS_BY_CODE,
+  STOCKFIT_CHECKLIST_TEMPLATE,
 } from './seed/checklist-template.js';
 import { connect } from './seed/connect.js';
 import { activities, activitySchedules, checklistItems, factories } from './schema/index.js';
 
 const { pool, db } = connect();
+const ALL_TEMPLATES = [
+  ...CHECKLIST_TEMPLATE,
+  ...HOTPRESS_CHECKLIST_TEMPLATE,
+  ...STOCKFIT_CHECKLIST_TEMPLATE,
+];
 
 try {
   await db.transaction(async (tx) => {
@@ -20,9 +27,10 @@ try {
 
     const scheduleIds: string[] = [];
 
-    for (const block of CHECKLIST_TEMPLATE) {
+    for (const block of ALL_TEMPLATES) {
       for (const [index, activity] of block.activities.entries()) {
         const fields = {
+          checklistType: block.checklistType ?? 'CUT_TO_BOX',
           area: block.area,
           title: activity.title,
           process: activity.process,

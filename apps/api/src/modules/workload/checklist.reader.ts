@@ -1,5 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type { CellCheckDto, ChecklistDto, FindingDto, TimeBlockDto } from '@rqc/shared';
+import type {
+  CellCheckDto,
+  ChecklistDto,
+  ChecklistType,
+  FindingDto,
+  TimeBlockDto,
+} from '@rqc/shared';
 import { asc, eq, inArray } from 'drizzle-orm';
 
 import { DRIZZLE, type Database, type DbExecutor } from '../../database/database.provider.js';
@@ -117,6 +123,7 @@ export class ChecklistReader {
           detailResults: item.detailResults,
           result: item.result,
           remarks: item.remarks,
+          supervisor: item.supervisor,
           photos: (itemPhotos.get(item.id) ?? []).map((photo) => ({ id: photo.id })),
           findings: itemFindings,
           issues: itemIssues({ ...item, findings: itemFindings }),
@@ -129,6 +136,7 @@ export class ChecklistReader {
     return checklistRows.map((checklist) => ({
       id: checklist.id,
       date: checklist.checklistDate,
+      checklistType: checklist.checklistType as ChecklistType,
       status: checklist.status,
       submittedAt: checklist.submittedAt?.toISOString() ?? null,
       cells: (cellsByChecklist.get(checklist.id) ?? []).map(
@@ -140,6 +148,7 @@ export class ChecklistReader {
           poNumber: check.poNumber,
           article: check.article,
           model: check.model,
+          areaModels: check.areaModels ?? {},
           destination: check.destination,
           submittedAt: check.submittedAt?.toISOString() ?? null,
           blocks: toBlocks(check.id),

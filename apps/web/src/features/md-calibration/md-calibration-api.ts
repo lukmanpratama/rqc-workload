@@ -29,6 +29,8 @@ export const mdCalibrationApi = {
     ).data,
   createSession: (machineId: string) =>
     send<MdCalibrationSessionDto>('POST', 'sessions', { machineId }),
+  deleteSession: (sessionId: string) =>
+    send<{ id: string }>('DELETE', `sessions/${sessionId}`),
   startSlot: (slotId: string) =>
     send<MdCalibrationSessionDto>('POST', `slots/${slotId}/start`),
   saveSlotDraft: (slotId: string, input: MdCalibrationSlotDraftInput) =>

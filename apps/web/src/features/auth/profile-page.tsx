@@ -13,6 +13,8 @@ export function ProfilePage() {
     ['Nama', user.name],
     ['NIK', user.nik],
     ['Role', user.role],
+    ['Building', user.building || '–'],
+    ['Area', user.area || '–'],
   ];
 
   return (
