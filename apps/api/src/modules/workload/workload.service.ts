@@ -16,6 +16,7 @@ import {
   type DefectOptionDto,
   isAllArea,
   isBottomBuilding,
+  isInhouseBuilding,
   MAX_FINDINGS_PER_ITEM,
   MAX_PHOTOS_PER_FINDING,
   MAX_PHOTOS_PER_ITEM,
@@ -112,18 +113,26 @@ export class WorkloadService {
       : (allChecklists[0] ?? null);
 
     const allFactories = await this.db.select().from(factories).orderBy(asc(factories.id));
-    const factoryOptions = !activeType && allArea
-      ? allFactories
-      : allFactories.filter((factory) => {
-          const isBottomType =
-            activeType === 'BOTTOM_HOTPRESS' ||
-            activeType === 'BOTTOM_STOCKFIT' ||
-            activeType === 'BOTTOM_ROLLING_COMPOUND' ||
-            (!activeType && (user?.building ?? '').toLowerCase().startsWith('bottom'));
-          return isBottomType
-            ? factory.name.toLowerCase().startsWith('bottom')
-            : !factory.name.toLowerCase().startsWith('bottom');
-        });
+    const isBottomType =
+      activeType === 'BOTTOM_HOTPRESS' ||
+      activeType === 'BOTTOM_STOCKFIT' ||
+      activeType === 'BOTTOM_ROLLING_COMPOUND' ||
+      (!activeType && (user?.building ?? '').toLowerCase().startsWith('bottom'));
+    const isInhouseType =
+      activeType === 'INHOUSE_NOSEW' ||
+      activeType === 'INHOUSE_PRINTING' ||
+      activeType === 'INHOUSE_HF_WELDING' ||
+      (!activeType && (user?.building ?? '').toLowerCase().startsWith('inhouse'));
+
+    const factoryOptions =
+      !activeType && allArea
+        ? allFactories
+        : allFactories.filter((factory) => {
+            const name = factory.name.toLowerCase();
+            if (isInhouseType) return name === 'inhouse';
+            if (isBottomType) return name.startsWith('bottom');
+            return !name.startsWith('bottom') && name !== 'inhouse';
+          });
 
     return { date, checklist, checklists: allChecklists, factories: factoryOptions };
   }
@@ -309,7 +318,10 @@ export class WorkloadService {
         .select({ area: users.area, building: users.building })
         .from(users)
         .where(eq(users.id, userId));
-      const canSwitch = isAllArea(user?.area) || isBottomBuilding(user?.building);
+      const canSwitch =
+        isAllArea(user?.area) ||
+        isBottomBuilding(user?.building) ||
+        isInhouseBuilding(user?.building);
       const menu =
         canSwitch &&
         input.checklistType &&
@@ -475,9 +487,23 @@ export class WorkloadService {
           }
         }
         const [current] = await tx
-          .select({ areaModels: dailyCellChecks.areaModels })
+          .select({
+            areaModels: dailyCellChecks.areaModels,
+            model: dailyCellChecks.model,
+          })
           .from(dailyCellChecks)
           .where(eq(dailyCellChecks.id, cellCheckId));
+        const splitList = (text: string | undefined) =>
+          text
+            ? text
+                .split(',')
+                .map((item) => item.trim())
+                .filter(Boolean)
+            : [];
+        const prevAssigned = new Set(
+          Object.values(current?.areaModels ?? {}).flatMap((text) => splitList(text)),
+        );
+        const unassigned = splitList(current?.model).filter((m) => !prevAssigned.has(m));
         const nextAreaModels: Record<string, string> = { ...(current?.areaModels ?? {}) };
         if (uniqueModels.length > 0) {
           nextAreaModels[input.area] = uniqueModels.join(', ');
@@ -485,14 +511,10 @@ export class WorkloadService {
           delete nextAreaModels[input.area];
         }
         const allModels = [
-          ...new Set(
-            Object.values(nextAreaModels).flatMap((text) =>
-              text
-                .split(',')
-                .map((item) => item.trim())
-                .filter(Boolean),
-            ),
-          ),
+          ...new Set([
+            ...Object.values(nextAreaModels).flatMap((text) => splitList(text)),
+            ...unassigned,
+          ]),
         ];
         await tx
           .update(dailyCellChecks)
@@ -641,6 +663,7 @@ export class WorkloadService {
           result: checklistItems.result,
           remarks: checklistItems.remarks,
           supervisor: checklistItems.supervisor,
+          improvementNotes: checklistItems.improvementNotes,
         })
         .from(checklistItems)
         .where(eq(checklistItems.id, itemId));
@@ -665,6 +688,7 @@ export class WorkloadService {
 
       const remarks = input.remarks ?? existing.remarks;
       const supervisor = input.supervisor ?? existing.supervisor;
+      const improvementNotes = input.improvementNotes ?? existing.improvementNotes;
       const allowed = remarksAllowed(type, result);
       await tx
         .update(checklistItems)
@@ -674,6 +698,7 @@ export class WorkloadService {
           // Remarks dan pengawas yang tidak berlaku untuk hasil ini dikosongkan.
           remarks: allowed ? remarks : '',
           supervisor: allowed ? supervisor : '',
+          improvementNotes: result === 'NOT_OK' ? improvementNotes : '',
         })
         .where(eq(checklistItems.id, itemId));
 
@@ -754,7 +779,12 @@ export class WorkloadService {
     return checklist;
   }
 
-  async addPhoto(userId: string, findingId: string, data: Buffer): Promise<ChecklistDto> {
+  async addPhoto(
+    userId: string,
+    findingId: string,
+    data: Buffer,
+    kind: 'FINDING' | 'IMPROVEMENT' = 'FINDING',
+  ): Promise<ChecklistDto> {
     let savedKey: string | null = null;
 
     try {
@@ -765,7 +795,16 @@ export class WorkloadService {
           .where(eq(validationFindings.id, findingId));
         await this.assertDefectAllowed(tx, found(finding).itemId);
 
-        if ((await this.photoKeys(tx, [findingId])).length >= MAX_PHOTOS_PER_FINDING) {
+        const existing = await tx
+          .select({ id: defectPhotos.id })
+          .from(defectPhotos)
+          .where(
+            and(
+              eq(defectPhotos.validationFindingId, findingId),
+              eq(defectPhotos.kind, kind),
+            ),
+          );
+        if (existing.length >= MAX_PHOTOS_PER_FINDING) {
           throw new UnprocessableEntityException(`Maksimal ${MAX_PHOTOS_PER_FINDING} foto`);
         }
 
@@ -776,6 +815,7 @@ export class WorkloadService {
           storageKey: image.key,
           mimeType: image.mimeType,
           sizeBytes: image.size,
+          kind,
         });
       });
     } catch (error) {
@@ -784,7 +824,12 @@ export class WorkloadService {
     }
   }
 
-  async addItemPhoto(userId: string, itemId: string, data: Buffer): Promise<ChecklistDto> {
+  async addItemPhoto(
+    userId: string,
+    itemId: string,
+    data: Buffer,
+    kind: 'FINDING' | 'IMPROVEMENT' = 'FINDING',
+  ): Promise<ChecklistDto> {
     let savedKey: string | null = null;
 
     try {
@@ -800,7 +845,12 @@ export class WorkloadService {
         const existing = await tx
           .select({ key: checklistItemPhotos.storageKey })
           .from(checklistItemPhotos)
-          .where(eq(checklistItemPhotos.checklistItemId, itemId));
+          .where(
+            and(
+              eq(checklistItemPhotos.checklistItemId, itemId),
+              eq(checklistItemPhotos.kind, kind),
+            ),
+          );
         if (existing.length >= MAX_PHOTOS_PER_ITEM) {
           throw new UnprocessableEntityException(`Maksimal ${MAX_PHOTOS_PER_ITEM} foto`);
         }
@@ -812,6 +862,7 @@ export class WorkloadService {
           storageKey: image.key,
           mimeType: image.mimeType,
           sizeBytes: image.size,
+          kind,
         });
       });
     } catch (error) {

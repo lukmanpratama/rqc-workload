@@ -85,6 +85,20 @@
       "when": 1798002011819,
       "tag": "0011_checklist_unique_per_type",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798437858059,
+      "tag": "0012_ambiguous_sunspot",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1798442808577,
+      "tag": "0013_clammy_george_stacy",
+      "breakpoints": true
     }
   ]
 }

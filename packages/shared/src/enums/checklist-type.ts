@@ -3,6 +3,9 @@ export const CHECKLIST_TYPES = [
   'BOTTOM_HOTPRESS',
   'BOTTOM_STOCKFIT',
   'BOTTOM_ROLLING_COMPOUND',
+  'INHOUSE_NOSEW',
+  'INHOUSE_PRINTING',
+  'INHOUSE_HF_WELDING',
 ] as const;
 
 export type ChecklistType = (typeof CHECKLIST_TYPES)[number];
@@ -34,6 +37,21 @@ const MENU_BY_TYPE: Record<ChecklistType, AreaChecklistMenu> = {
     label: 'RQC Bottom – Rolling Compound',
     description: 'Daily Checklist RQC Bottom Rolling Compound',
   },
+  INHOUSE_NOSEW: {
+    type: 'INHOUSE_NOSEW',
+    label: 'RQC Inhouse – Nosew',
+    description: 'Daily Checklist RQC Inhouse Nosew',
+  },
+  INHOUSE_PRINTING: {
+    type: 'INHOUSE_PRINTING',
+    label: 'RQC Inhouse – Printing',
+    description: 'Daily Checklist RQC Inhouse Printing',
+  },
+  INHOUSE_HF_WELDING: {
+    type: 'INHOUSE_HF_WELDING',
+    label: 'RQC Inhouse – HF Welding',
+    description: 'Daily Checklist RQC Inhouse HF Welding / Emboss',
+  },
 };
 
 export const ALL_CHECKLIST_MENUS: AreaChecklistMenu[] = [
@@ -41,12 +59,21 @@ export const ALL_CHECKLIST_MENUS: AreaChecklistMenu[] = [
   MENU_BY_TYPE.BOTTOM_HOTPRESS,
   MENU_BY_TYPE.BOTTOM_STOCKFIT,
   MENU_BY_TYPE.BOTTOM_ROLLING_COMPOUND,
+  MENU_BY_TYPE.INHOUSE_NOSEW,
+  MENU_BY_TYPE.INHOUSE_PRINTING,
+  MENU_BY_TYPE.INHOUSE_HF_WELDING,
 ];
 
 export const BOTTOM_CHECKLIST_MENUS: AreaChecklistMenu[] = [
   MENU_BY_TYPE.BOTTOM_HOTPRESS,
   MENU_BY_TYPE.BOTTOM_STOCKFIT,
   MENU_BY_TYPE.BOTTOM_ROLLING_COMPOUND,
+];
+
+export const INHOUSE_CHECKLIST_MENUS: AreaChecklistMenu[] = [
+  MENU_BY_TYPE.INHOUSE_NOSEW,
+  MENU_BY_TYPE.INHOUSE_PRINTING,
+  MENU_BY_TYPE.INHOUSE_HF_WELDING,
 ];
 
 export function normalizeUserArea(area: string | null | undefined): string {
@@ -57,6 +84,11 @@ export function normalizeUserArea(area: string | null | undefined): string {
   if (lower === 'hot press' || lower === 'hotpress') return 'Hot Press';
   if (lower === 'stockfit' || lower === 'stockfitt') return 'Stockfit';
   if (lower === 'rolling compound') return 'Rolling Compound';
+  if (lower === 'no sew' || lower === 'nosew') return 'Nosew';
+  if (lower === 'printing') return 'Printing';
+  if (lower === 'hf welding' || lower === 'printing-emboss' || lower === 'emboss') {
+    return 'HF Welding';
+  }
   return cleaned;
 }
 
@@ -66,6 +98,10 @@ export function isAllArea(area: string | null | undefined): boolean {
 
 export function isBottomBuilding(building: string | null | undefined): boolean {
   return (building ?? '').trim().toLowerCase().startsWith('bottom');
+}
+
+export function isInhouseBuilding(building: string | null | undefined): boolean {
+  return (building ?? '').trim().toLowerCase().startsWith('inhouse');
 }
 
 export function checklistMenuByType(type: string | null | undefined): AreaChecklistMenu | null {
@@ -86,6 +122,13 @@ export function canAccessChecklistType(
       type === 'BOTTOM_ROLLING_COMPOUND'
     );
   }
+  if (isInhouseBuilding(building)) {
+    return (
+      type === 'INHOUSE_NOSEW' ||
+      type === 'INHOUSE_PRINTING' ||
+      type === 'INHOUSE_HF_WELDING'
+    );
+  }
   return checklistMenuForArea(area)?.type === type;
 }
 
@@ -99,8 +142,12 @@ export function checklistMenuForArea(
   if (normalized === 'hot press') return MENU_BY_TYPE.BOTTOM_HOTPRESS;
   if (normalized === 'stockfit') return MENU_BY_TYPE.BOTTOM_STOCKFIT;
   if (normalized === 'rolling compound') return MENU_BY_TYPE.BOTTOM_ROLLING_COMPOUND;
+  if (normalized === 'nosew') return MENU_BY_TYPE.INHOUSE_NOSEW;
+  if (normalized === 'printing') return MENU_BY_TYPE.INHOUSE_PRINTING;
+  if (normalized === 'hf welding') return MENU_BY_TYPE.INHOUSE_HF_WELDING;
   if (normalized === 'cell') return MENU_BY_TYPE.CUT_TO_BOX;
   if (isBottomBuilding(building)) return MENU_BY_TYPE.BOTTOM_HOTPRESS;
+  if (isInhouseBuilding(building)) return MENU_BY_TYPE.INHOUSE_NOSEW;
   if (!normalized) return MENU_BY_TYPE.CUT_TO_BOX;
   return null;
 }
@@ -112,6 +159,7 @@ export function checklistMenusForArea(
 ): AreaChecklistMenu[] {
   if (isAllArea(area)) return ALL_CHECKLIST_MENUS;
   if (isBottomBuilding(building)) return BOTTOM_CHECKLIST_MENUS;
+  if (isInhouseBuilding(building)) return INHOUSE_CHECKLIST_MENUS;
   const single = checklistMenuForArea(area, building);
   return single ? [single] : [];
 }

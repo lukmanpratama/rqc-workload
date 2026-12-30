@@ -4,6 +4,7 @@ import {
   checklistMenuForArea,
   isAllArea,
   isBottomBuilding,
+  isInhouseBuilding,
 } from '@rqc/shared';
 import { useLocation } from 'react-router';
 
@@ -21,7 +22,11 @@ export function WorkloadPage() {
   const { data: user } = useMe();
   const { search } = useLocation();
   const isRqc = user?.role === 'RQC';
-  const canSwitch = isRqc && (isAllArea(user?.area) || isBottomBuilding(user?.building));
+  const canSwitch =
+    isRqc &&
+    (isAllArea(user?.area) ||
+      isBottomBuilding(user?.building) ||
+      isInhouseBuilding(user?.building));
   const parsedRequested = checklistMenuByType(new URLSearchParams(search).get('type'));
   const requestedMenu =
     parsedRequested && canAccessChecklistType(user?.area, user?.building, parsedRequested.type)

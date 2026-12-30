@@ -25,7 +25,9 @@ export interface FindingDto {
   id: string;
   defectName: string;
   qty: number | null;
+  improvementNotes?: string;
   photos: DefectPhotoDto[];
+  improvementPhotos?: DefectPhotoDto[];
 }
 
 export interface PoOptionDto {
@@ -60,7 +62,9 @@ export interface ChecklistItemDto {
   result: ActivityResult | null;
   remarks: string;
   supervisor: string;
+  improvementNotes?: string;
   photos: DefectPhotoDto[];
+  improvementPhotos?: DefectPhotoDto[];
   findings: FindingDto[];
   /** Hal yang masih kurang menurut aturan server. Kosong berarti point lengkap. */
   issues: string[];

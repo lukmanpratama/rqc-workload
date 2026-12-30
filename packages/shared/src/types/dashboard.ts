@@ -69,12 +69,16 @@ export interface DashboardChecklistOccurrenceDto {
   result: 'OK' | 'NOT_OK' | 'NA' | null;
   remarks: string;
   supervisor?: string;
+  improvementNotes?: string;
   photos: { id: string }[];
+  improvementPhotos?: { id: string }[];
   defects: {
     id: string;
     name: string;
     qty: number | null;
+    improvementNotes?: string;
     photos: { id: string }[];
+    improvementPhotos?: { id: string }[];
   }[];
 }
 
@@ -123,11 +127,15 @@ export interface DashboardFindingDto {
   result: 'OK' | 'NOT_OK' | 'NA' | null;
   remarks: string;
   supervisor?: string;
+  improvementNotes?: string;
   photos: { id: string }[];
+  improvementPhotos?: { id: string }[];
   findings: {
     id: string;
     defectName: string;
     qty: number | null;
+    improvementNotes?: string;
     photos: { id: string }[];
+    improvementPhotos?: { id: string }[];
   }[];
 }

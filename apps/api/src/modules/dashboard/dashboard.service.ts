@@ -30,6 +30,7 @@ import {
   inArray,
   lte,
   ne,
+  or,
   sql,
   type SQL,
 } from 'drizzle-orm';
@@ -101,7 +102,18 @@ export class DashboardService {
 
   private sectionFilter(section: DashboardQuery['section']): SQL[] {
     if (!section) return [];
-    if (section === 'INHOUSE') return [eq(users.building, 'Inhouse')];
+    if (section === 'INHOUSE') {
+      return [
+        or(
+          eq(users.building, 'Inhouse'),
+          inArray(dailyChecklists.checklistType, [
+            'INHOUSE_NOSEW',
+            'INHOUSE_PRINTING',
+            'INHOUSE_HF_WELDING',
+          ]),
+        )!,
+      ];
+    }
     if (section === 'INCOMING_MATERIAL') return [eq(users.building, 'Incoming Material')];
     if (section === 'CUT_TO_BOX') {
       return [
@@ -610,6 +622,7 @@ export class DashboardService {
         result: checklistItems.result,
         remarks: checklistItems.remarks,
         supervisor: checklistItems.supervisor,
+        improvementNotes: checklistItems.improvementNotes,
       })
       .from(checklistItems)
       .innerJoin(dailyCellChecks, eq(dailyCellChecks.id, checklistItems.dailyCellCheckId))
@@ -647,6 +660,7 @@ export class DashboardService {
         itemId: validationFindings.checklistItemId,
         name: validationFindings.defectName,
         qty: validationFindings.qty,
+        improvementNotes: validationFindings.improvementNotes,
       })
       .from(validationFindings)
       .where(inArray(validationFindings.checklistItemId, items.map((item) => item.id)))
@@ -656,30 +670,36 @@ export class DashboardService {
           .select({
             id: defectPhotos.id,
             findingId: defectPhotos.validationFindingId,
+            kind: defectPhotos.kind,
           })
           .from(defectPhotos)
           .where(inArray(defectPhotos.validationFindingId, findings.map((finding) => finding.id)))
           .orderBy(asc(defectPhotos.createdAt))
       : [];
     const photosByFinding = new Map<string, { id: string }[]>();
+    const improvementByFinding = new Map<string, { id: string }[]>();
     for (const photo of photos) {
-      const current = photosByFinding.get(photo.findingId) ?? [];
+      const target = photo.kind === 'IMPROVEMENT' ? improvementByFinding : photosByFinding;
+      const current = target.get(photo.findingId) ?? [];
       current.push({ id: photo.id });
-      photosByFinding.set(photo.findingId, current);
+      target.set(photo.findingId, current);
     }
     const itemPhotos = await this.db
       .select({
         id: checklistItemPhotos.id,
         itemId: checklistItemPhotos.checklistItemId,
+        kind: checklistItemPhotos.kind,
       })
       .from(checklistItemPhotos)
       .where(inArray(checklistItemPhotos.checklistItemId, items.map((item) => item.id)))
       .orderBy(asc(checklistItemPhotos.createdAt));
     const photosByItem = new Map<string, { id: string }[]>();
+    const improvementByItem = new Map<string, { id: string }[]>();
     for (const photo of itemPhotos) {
-      const current = photosByItem.get(photo.itemId) ?? [];
+      const target = photo.kind === 'IMPROVEMENT' ? improvementByItem : photosByItem;
+      const current = target.get(photo.itemId) ?? [];
       current.push({ id: photo.id });
-      photosByItem.set(photo.itemId, current);
+      target.set(photo.itemId, current);
     }
     const findingsByItem = new Map<string, DashboardChecklistOccurrenceDto['defects']>();
     for (const finding of findings) {
@@ -688,7 +708,9 @@ export class DashboardService {
         id: finding.id,
         name: finding.name,
         qty: finding.qty,
+        improvementNotes: finding.improvementNotes,
         photos: photosByFinding.get(finding.id) ?? [],
+        improvementPhotos: improvementByFinding.get(finding.id) ?? [],
       });
       findingsByItem.set(finding.itemId, current);
     }
@@ -704,7 +726,9 @@ export class DashboardService {
       result: item.result as DashboardChecklistOccurrenceDto['result'],
       remarks: item.remarks,
       supervisor: item.supervisor,
+      improvementNotes: item.improvementNotes,
       photos: photosByItem.get(item.id) ?? [],
+      improvementPhotos: improvementByItem.get(item.id) ?? [],
       defects: findingsByItem.get(item.id) ?? [],
     }));
   }
@@ -768,6 +792,7 @@ export class DashboardService {
         title: checklistItems.title,
         result: checklistItems.result,
         remarks: checklistItems.remarks,
+        improvementNotes: checklistItems.improvementNotes,
       })
       .from(checklistItems)
       .where(eq(checklistItems.id, itemId));
@@ -780,7 +805,11 @@ export class DashboardService {
       .orderBy(asc(validationFindings.createdAt));
     const photos = findings.length
       ? await this.db
-          .select({ id: defectPhotos.id, findingId: defectPhotos.validationFindingId })
+          .select({
+            id: defectPhotos.id,
+            findingId: defectPhotos.validationFindingId,
+            kind: defectPhotos.kind,
+          })
           .from(defectPhotos)
           .where(
             inArray(
@@ -791,7 +820,7 @@ export class DashboardService {
           .orderBy(asc(defectPhotos.createdAt))
       : [];
     const itemPhotos = await this.db
-      .select({ id: checklistItemPhotos.id })
+      .select({ id: checklistItemPhotos.id, kind: checklistItemPhotos.kind })
       .from(checklistItemPhotos)
       .where(eq(checklistItemPhotos.checklistItemId, itemId))
       .orderBy(asc(checklistItemPhotos.createdAt));
@@ -803,13 +832,24 @@ export class DashboardService {
       title: item.title,
       result: item.result,
       remarks: item.remarks,
-      photos: itemPhotos.map(({ id }) => ({ id })),
-      findings: findings.map((finding) => ({
-        id: finding.id,
-        defectName: finding.defectName,
-        qty: finding.qty,
-        photos: photos.filter((photo) => photo.findingId === finding.id).map(({ id }) => ({ id })),
-      })),
+      improvementNotes: item.improvementNotes,
+      photos: itemPhotos.filter((p) => p.kind !== 'IMPROVEMENT').map(({ id }) => ({ id })),
+      improvementPhotos: itemPhotos
+        .filter((p) => p.kind === 'IMPROVEMENT')
+        .map(({ id }) => ({ id })),
+      findings: findings.map((finding) => {
+        const findingPhotos = photos.filter((photo) => photo.findingId === finding.id);
+        return {
+          id: finding.id,
+          defectName: finding.defectName,
+          qty: finding.qty,
+          improvementNotes: finding.improvementNotes,
+          photos: findingPhotos.filter((p) => p.kind !== 'IMPROVEMENT').map(({ id }) => ({ id })),
+          improvementPhotos: findingPhotos
+            .filter((p) => p.kind === 'IMPROVEMENT')
+            .map(({ id }) => ({ id })),
+        };
+      }),
     };
   }
 

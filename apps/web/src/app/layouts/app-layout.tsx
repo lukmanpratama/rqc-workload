@@ -6,9 +6,14 @@ import { ChevronLeftIcon, ClockIcon, HomeIcon, UserIcon } from '@/components/ui/
 import { useMe } from '@/features/auth/use-auth';
 import { cn } from '@/lib/utils';
 
-const NAV_ITEMS = [
+const RQC_NAV_ITEMS = [
   { to: '/', label: 'Home', Icon: HomeIcon },
   { to: '/history', label: 'History', Icon: ClockIcon },
+  { to: '/profile', label: 'Profile', Icon: UserIcon },
+];
+
+const SPV_NAV_ITEMS = [
+  { to: '/', label: 'Home', Icon: HomeIcon },
   { to: '/profile', label: 'Profile', Icon: UserIcon },
 ];
 
@@ -23,6 +28,7 @@ export function AppLayout() {
   const handle = useMatches().at(-1)?.handle as RouteHandle | undefined;
   const { pathname, search } = useLocation();
   const { data: user } = useMe();
+  const navItems = user?.role === 'SPV' ? SPV_NAV_ITEMS : RQC_NAV_ITEMS;
   const requestedType = new URLSearchParams(search).get('type');
   const title =
     pathname === '/workload'
@@ -56,8 +62,13 @@ export function AppLayout() {
         aria-label="Menu utama"
         className="border-line bg-surface fixed inset-x-0 bottom-0 z-10 border-t pb-[env(safe-area-inset-bottom)]"
       >
-        <ul className="mx-auto grid max-w-3xl grid-cols-3">
-          {NAV_ITEMS.map(({ to, label, Icon }) => (
+        <ul
+          className={cn(
+            'mx-auto grid max-w-3xl',
+            navItems.length === 2 ? 'grid-cols-2' : 'grid-cols-3',
+          )}
+        >
+          {navItems.map(({ to, label, Icon }) => (
             <li key={to}>
               <NavLink
                 to={to}

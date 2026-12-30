@@ -73,6 +73,9 @@ export function ChecklistItem({
   const setSupervisor = useChecklistMutation((supervisor: string) =>
     workloadApi.updateItem(item.id, { supervisor }),
   );
+  const setImprovementNotes = useChecklistMutation((improvementNotes: string) =>
+    workloadApi.updateItem(item.id, { improvementNotes }),
+  );
 
   const isValidation = item.type === 'VALIDATION';
   const hasDetails = item.details.length > 0;
@@ -81,7 +84,8 @@ export function ChecklistItem({
   const detailValue = (index: number) =>
     pending?.detail?.index === index ? pending.detail.result : item.detailResults[index];
   const result = hasDetails ? item.result : (pending?.result ?? item.result);
-  const error = setResult.error ?? setRemarks.error ?? setSupervisor.error;
+  const error =
+    setResult.error ?? setRemarks.error ?? setSupervisor.error ?? setImprovementNotes.error;
   // Sama dengan aturan server: remarks hanya untuk NOT OK pada point standar.
   const showRemarks = !isValidation && result === 'NOT_OK';
   const started = item.result !== null || item.detailResults.some((value) => value !== null);
@@ -143,7 +147,11 @@ export function ChecklistItem({
       )}
 
       {!isValidation && item.result === 'NOT_OK' && (
-        <ChecklistItemPhotos item={item} readOnly={readOnly} />
+        <ChecklistItemPhotos
+          item={item}
+          readOnly={readOnly}
+          onSaveImprovementNotes={(notes) => setImprovementNotes.mutateAsync(notes)}
+        />
       )}
 
       {isValidation && item.result === 'NOT_OK' && (

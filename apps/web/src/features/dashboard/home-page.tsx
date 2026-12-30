@@ -257,9 +257,37 @@ export function HomePage() {
       </div>
 
       {!isRqc ? (
-        <p className="border-line bg-surface rounded-xl border p-4 text-sm">
-          Akun {user.role} belum memiliki menu. Monitoring checklist RQC belum tersedia.
-        </p>
+        <section aria-labelledby="spv-menu-heading">
+          <h2 id="spv-menu-heading" className="mb-2 font-bold">
+            Report Menu
+          </h2>
+          <div className="space-y-2">
+            {[
+              {
+                title: 'Report Stopline',
+                description: 'Report belum siap karena belum ada form inputnya',
+              },
+              {
+                title: 'Product Quality Review',
+                description: 'Report belum siap karena belum ada form inputnya',
+              },
+            ].map((item) => (
+              <div
+                key={item.title}
+                className="border-line bg-surface flex items-center gap-3 rounded-xl border p-3 opacity-80"
+              >
+                <span className="bg-canvas text-muted flex size-11 shrink-0 items-center justify-center rounded-lg">
+                  <ClipboardCheckIcon />
+                </span>
+                <span className="mr-auto min-w-0">
+                  <span className="block font-bold">{item.title}</span>
+                  <span className="text-muted block text-xs">{item.description}</span>
+                </span>
+                <Badge tone="neutral">Belum siap</Badge>
+              </div>
+            ))}
+          </div>
+        </section>
       ) : (
         <>
           {(checklistMenus.length > 0 || mdStarted) &&

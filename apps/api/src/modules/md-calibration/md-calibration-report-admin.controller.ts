@@ -35,6 +35,7 @@ import { MdCalibrationService } from './md-calibration.service.js';
 export class MdCalibrationReportAdminController {
   constructor(private readonly calibration: MdCalibrationService) {}
 
+  @Roles('ADMIN', 'SPV')
   @Get()
   list(
     @Query(new ZodValidationPipe(mdCalibrationAdminQuerySchema))
@@ -43,6 +44,7 @@ export class MdCalibrationReportAdminController {
     return this.calibration.listCalibrationReport(query);
   }
 
+  @Roles('ADMIN', 'SPV')
   @Get('facets')
   facets(
     @Query(new ZodValidationPipe(mdCalibrationAdminFacetQuerySchema))
@@ -51,11 +53,13 @@ export class MdCalibrationReportAdminController {
     return this.calibration.listCalibrationFacets(query);
   }
 
+  @Roles('ADMIN', 'SPV')
   @Get('options')
   options() {
     return this.calibration.listCalibrationOptions();
   }
 
+  @Roles('ADMIN', 'SPV')
   @Get('export')
   async exportCsv(
     @Query(new ZodValidationPipe(mdCalibrationAdminQuerySchema))
@@ -94,6 +98,7 @@ export class MdCalibrationReportAdminController {
     return this.calibration.removeAdminCalibration(id);
   }
 
+  @Roles('ADMIN', 'SPV')
   @Get('photos/:id')
   async photo(
     @Param('id', ParseUUIDPipe) id: string,

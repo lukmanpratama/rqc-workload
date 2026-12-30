@@ -567,7 +567,6 @@ function ChecklistOccurrenceRow({ item }: { item: DashboardChecklistOccurrenceDt
           <p className="text-muted mt-0.5 text-xs">
             {item.rqc} ({item.nik})
           </p>
-          {item.remarks && <p className="text-muted mt-1 text-xs">{item.remarks}</p>}
           {item.supervisor && (
             <p className="text-muted mt-0.5 text-xs">Pengawas: {item.supervisor}</p>
           )}
@@ -578,24 +577,57 @@ function ChecklistOccurrenceRow({ item }: { item: DashboardChecklistOccurrenceDt
       </div>
       {item.result === 'NOT_OK' && (
         <div className="bg-fail-soft mt-2 rounded-lg p-2">
-          {item.photos.length > 0 && (
-            <ul aria-label="Foto checklist" className="mb-2 flex flex-wrap gap-2">
-              {item.photos.map((photo, index) => (
-                <li key={photo.id}>
-                  <a
-                    href={apiUrl(`/dashboard/photos/${photo.id}`)}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    <img
-                      src={apiUrl(`/dashboard/photos/${photo.id}`)}
-                      alt={`Foto checklist ke-${index + 1}`}
-                      className="border-line size-16 rounded-md border object-cover"
-                    />
-                  </a>
-                </li>
-              ))}
-            </ul>
+          {(item.remarks || item.photos.length > 0) && (
+            <div className="mb-2">
+              <p className="text-fail text-xs font-bold">Temuan NOT OK</p>
+              {item.remarks && <p className="mt-0.5 text-xs text-ink">{item.remarks}</p>}
+              {item.photos.length > 0 && (
+                <ul aria-label="Foto checklist" className="mt-1 flex flex-wrap gap-2">
+                  {item.photos.map((photo, index) => (
+                    <li key={photo.id}>
+                      <a
+                        href={apiUrl(`/dashboard/photos/${photo.id}`)}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        <img
+                          src={apiUrl(`/dashboard/photos/${photo.id}`)}
+                          alt={`Foto checklist ke-${index + 1}`}
+                          className="border-line size-16 rounded-md border object-cover"
+                        />
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+          {(item.improvementNotes || (item.improvementPhotos ?? []).length > 0) && (
+            <div className="mb-2">
+              <p className="text-ok text-xs font-bold">Improvement / Perbaikan</p>
+              {item.improvementNotes && (
+                <p className="mt-0.5 text-xs">{item.improvementNotes}</p>
+              )}
+              {(item.improvementPhotos ?? []).length > 0 && (
+                <ul aria-label="Foto improvement" className="mt-1 flex flex-wrap gap-2">
+                  {(item.improvementPhotos ?? []).map((photo, index) => (
+                    <li key={photo.id}>
+                      <a
+                        href={apiUrl(`/dashboard/photos/${photo.id}`)}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        <img
+                          src={apiUrl(`/dashboard/photos/${photo.id}`)}
+                          alt={`Foto improvement ke-${index + 1}`}
+                          className="border-line size-16 rounded-md border object-cover"
+                        />
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           )}
           <p className="text-fail text-xs font-bold">Defect</p>
           {item.defects.length === 0 ? (
@@ -627,6 +659,33 @@ function ChecklistOccurrenceRow({ item }: { item: DashboardChecklistOccurrenceDt
                     </ul>
                   ) : (
                     <p className="text-muted mt-1">Tidak ada foto defect.</p>
+                  )}
+                  {(defect.improvementNotes || (defect.improvementPhotos ?? []).length > 0) && (
+                    <div className="mt-1.5">
+                      <p className="text-ok font-semibold">Improvement / Perbaikan</p>
+                      {defect.improvementNotes && (
+                        <p className="mt-0.5">{defect.improvementNotes}</p>
+                      )}
+                      {(defect.improvementPhotos ?? []).length > 0 && (
+                        <ul className="mt-1 flex flex-wrap gap-2">
+                          {(defect.improvementPhotos ?? []).map((photo, index) => (
+                            <li key={photo.id}>
+                              <a
+                                href={apiUrl(`/dashboard/photos/${photo.id}`)}
+                                target="_blank"
+                                rel="noreferrer"
+                              >
+                                <img
+                                  src={apiUrl(`/dashboard/photos/${photo.id}`)}
+                                  alt={`Foto improvement ${defect.name}, ke-${index + 1}`}
+                                  className="border-line size-16 rounded-md border object-cover"
+                                />
+                              </a>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
                   )}
                 </li>
               ))}
@@ -932,6 +991,15 @@ export function DashboardViewPage() {
             <Link to="/admin" className="rounded-lg border border-white/40 px-3 py-2 text-sm">
               Kembali ke Admin Dashboard
             </Link>
+          ) : me.data?.role === 'SPV' ? (
+            <div className="flex items-center gap-2">
+              <Link to="/" className="rounded-lg border border-white/40 px-3 py-2 text-sm">
+                Home
+              </Link>
+              <Link to="/admin" className="rounded-lg border border-white/40 px-3 py-2 text-sm">
+                All Report
+              </Link>
+            </div>
           ) : me.data?.role === 'RQC' ? (
             <Link to="/" className="rounded-lg border border-white/40 px-3 py-2 text-sm">
               Kembali ke RQC Checklist

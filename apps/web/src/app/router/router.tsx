@@ -29,7 +29,7 @@ export const router = createBrowserRouter([
   { path: 'reset-password', element: <ResetPasswordPage /> },
   { path: 'dashboard', element: <DashboardViewPage /> },
   {
-    element: <RequireAuth role="ADMIN" />,
+    element: <RequireAuth role={['ADMIN', 'SPV']} />,
     children: [
       {
         path: 'admin',
@@ -39,41 +39,51 @@ export const router = createBrowserRouter([
           { path: 'checklists', element: <ChecklistsPage /> },
           { path: 'findings', element: <FindingsPage /> },
           { path: 'md-calibrations', element: <MdCalibrationReportPage /> },
-          { path: 'po', element: <PoMasterPage /> },
-          { path: 'defects', element: <DefectMasterPage /> },
-          { path: 'points', element: <PointMasterPage /> },
-          { path: 'users', element: <UserMasterPage /> },
-          { path: 'md-machines', element: <MdMachineImportPage /> },
+          {
+            element: <RequireAuth role="ADMIN" />,
+            children: [
+              { path: 'po', element: <PoMasterPage /> },
+              { path: 'defects', element: <DefectMasterPage /> },
+              { path: 'points', element: <PointMasterPage /> },
+              { path: 'users', element: <UserMasterPage /> },
+              { path: 'md-machines', element: <MdMachineImportPage /> },
+            ],
+          },
         ],
       },
     ],
   },
   {
-    element: <RequireAuth role="RQC" />,
+    element: <RequireAuth role={['RQC', 'SPV']} />,
     children: [
       {
         element: <AppLayout />,
         children: [
           { index: true, element: <HomePage />, handle: { title: 'Home' } },
           {
-            path: 'workload',
-            element: <WorkloadPage />,
-            handle: { title: 'RQC Cut to Box', backTo: '/' },
-          },
-          {
-            path: 'md-calibration',
-            element: <MdCalibrationPage />,
-            handle: { title: 'MD Calibration', backTo: '/' },
-          },
-          {
-            path: 'history',
-            element: <HistoryPage />,
-            handle: { title: 'History' },
-          },
-          {
-            path: 'history/:id',
-            element: <ChecklistDetailPage />,
-            handle: { title: 'Detail Checklist', backTo: '/history' },
+            element: <RequireAuth role="RQC" />,
+            children: [
+              {
+                path: 'workload',
+                element: <WorkloadPage />,
+                handle: { title: 'RQC Cut to Box', backTo: '/' },
+              },
+              {
+                path: 'md-calibration',
+                element: <MdCalibrationPage />,
+                handle: { title: 'MD Calibration', backTo: '/' },
+              },
+              {
+                path: 'history',
+                element: <HistoryPage />,
+                handle: { title: 'History' },
+              },
+              {
+                path: 'history/:id',
+                element: <ChecklistDetailPage />,
+                handle: { title: 'Detail Checklist', backTo: '/history' },
+              },
+            ],
           },
           {
             path: 'profile',

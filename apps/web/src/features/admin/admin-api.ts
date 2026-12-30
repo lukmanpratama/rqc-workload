@@ -80,8 +80,9 @@ export function useAdminChecklistFacets(field: string | null, params: Params) {
   });
 }
 
-export function useAdminAll<T>(path: string, paged = true) {
+export function useAdminAll<T>(path: string, paged = true, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: ['admin', path, 'all'] as QueryKey,
     queryFn: async ({ signal }): Promise<T[]> => {
       if (!paged) {

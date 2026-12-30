@@ -1,12 +1,23 @@
-import type { AdminFindingRowDto, PaginationMeta } from '@rqc/shared';
+import {
+  type AdminCellDetailDto,
+  type AdminFindingRowDto,
+  MAX_PHOTOS_PER_FINDING,
+  type PaginationMeta,
+  PHOTO_MIME_TYPES,
+} from '@rqc/shared';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 import { inputClass, labelClass } from '@/components/forms/field-styles';
 import { Button } from '@/components/ui/button';
+import { CameraIcon, CloseIcon } from '@/components/ui/icons';
+import { useMe } from '@/features/auth/use-auth';
+import { shrinkImage } from '@/features/workload/shrink-image';
 import { apiRequest, apiUrl, errorMessage } from '@/lib/api-client';
 
 import { exportUrl, type Params } from './admin-api';
+import { AdminActionButton, ModalCloseButton } from './admin-ui';
 import { AdminDefectDropdown } from './defect-dropdown';
 import { ColumnFilterMenu } from './master-manager';
 
@@ -92,6 +103,8 @@ function FindingPhotoThumb({ photoId, alt }: { photoId: string; alt: string }) {
 }
 
 export function FindingsPage() {
+  const me = useMe();
+  const canEdit = me.data?.role !== 'SPV';
   const queryClient = useQueryClient();
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
@@ -110,7 +123,33 @@ export function FindingsPage() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [bulkDefect, setBulkDefect] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
+  const [modal, setModal] = useState<{ mode: 'view' | 'edit'; row: AdminFindingRowDto } | null>(
+    null,
+  );
+  const [editDefect, setEditDefect] = useState('');
+  const [editQty, setEditQty] = useState('');
+  const [editNotes, setEditNotes] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState<AdminFindingRowDto | null>(null);
   const pageCheckboxRef = useRef<HTMLInputElement>(null);
+
+  const openModal = (mode: 'view' | 'edit', row: AdminFindingRowDto) => {
+    setEditDefect(row.defectName);
+    setEditQty(row.qty === null ? '' : String(row.qty));
+    setEditNotes(row.improvementNotes ?? '');
+    setModal({ mode, row });
+  };
+
+  useEffect(() => {
+    if (!modal && !confirmDelete) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setModal(null);
+        setConfirmDelete(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [modal, confirmDelete]);
 
   const filterParams = useMemo<Params>(
     () => ({
@@ -160,7 +199,13 @@ export function FindingsPage() {
   });
 
   const updateOne = useMutation({
-    mutationFn: ({ id, change }: { id: string; change: { defectName?: string; qty?: number | null } }) =>
+    mutationFn: ({
+      id,
+      change,
+    }: {
+      id: string;
+      change: { defectName?: string; qty?: number | null; improvementNotes?: string };
+    }) =>
       apiRequest(`/admin/findings/${id}`, {
         method: 'PATCH',
         body: JSON.stringify(change),
@@ -168,6 +213,74 @@ export function FindingsPage() {
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['admin', 'findings'] });
       setNotice('Data defect diperbarui.');
+      setModal(null);
+    },
+  });
+
+  const removeOne = useMutation({
+    mutationFn: (id: string) =>
+      apiRequest(`/admin/findings/${id}`, {
+        method: 'DELETE',
+      }),
+    onSuccess: async (_res, deletedId) => {
+      setSelectedIds((current) => {
+        const next = new Set(current);
+        next.delete(deletedId);
+        return next;
+      });
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'findings'] });
+      setNotice('Temuan defect berhasil dihapus.');
+    },
+  });
+
+  const syncModalPhotos = (detail: AdminCellDetailDto, findingId: string) => {
+    const updated = detail.items.flatMap((i) => i.findings).find((f) => f.id === findingId);
+    if (!updated) return;
+    setModal((current) =>
+      current && current.row.id === findingId
+        ? {
+            ...current,
+            row: {
+              ...current.row,
+              photos: updated.photos,
+              improvementPhotos: updated.improvementPhotos ?? [],
+            },
+          }
+        : current,
+    );
+  };
+
+  const uploadPhoto = useMutation({
+    mutationFn: async ({
+      findingId,
+      kind,
+      file,
+    }: {
+      findingId: string;
+      kind: 'FINDING' | 'IMPROVEMENT';
+      file: File;
+    }) => {
+      const form = new FormData();
+      form.set('photo', await shrinkImage(file));
+      return (
+        await apiRequest<AdminCellDetailDto>(`/admin/findings/${findingId}/photos?kind=${kind}`, {
+          method: 'POST',
+          body: form,
+        })
+      ).data;
+    },
+    onSuccess: async (detail, { findingId }) => {
+      syncModalPhotos(detail, findingId);
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'findings'] });
+    },
+  });
+
+  const deletePhoto = useMutation({
+    mutationFn: async ({ photoId }: { findingId: string; photoId: string }) =>
+      (await apiRequest<AdminCellDetailDto>(`/admin/photos/${photoId}`, { method: 'DELETE' })).data,
+    onSuccess: async (detail, { findingId }) => {
+      syncModalPhotos(detail, findingId);
+      await queryClient.invalidateQueries({ queryKey: ['admin', 'findings'] });
     },
   });
 
@@ -232,7 +345,14 @@ export function FindingsPage() {
   };
 
   const hasHeaderFilters = Object.values(columnFilters).some((v) => v !== null);
-  const error = query.error ?? updateOne.error ?? bulkUpdate.error;
+  const error =
+    query.error ??
+    updateOne.error ??
+    bulkUpdate.error ??
+    removeOne.error ??
+    uploadPhoto.error ??
+    deletePhoto.error;
+  const photoBusy = uploadPhoto.isPending || deletePhoto.isPending;
 
   return (
     <section className="space-y-4">
@@ -345,7 +465,7 @@ export function FindingsPage() {
         </div>
       )}
 
-      {selectedIds.size > 0 && (
+      {canEdit && selectedIds.size > 0 && (
         <div className="border-accent/30 bg-accent-soft flex flex-wrap items-end gap-3 rounded-xl border p-3">
           <div className="min-w-64 flex-1">
             <span className={labelClass}>
@@ -388,15 +508,17 @@ export function FindingsPage() {
         <table className="w-full text-left text-sm">
           <thead className="bg-canvas text-muted text-xs uppercase">
             <tr>
-              <th className="w-10 px-3 py-2">
-                <input
-                  ref={pageCheckboxRef}
-                  type="checkbox"
-                  aria-label="Pilih semua temuan pada halaman"
-                  checked={allVisibleSelected}
-                  onChange={toggleAll}
-                />
-              </th>
+              {canEdit && (
+                <th className="w-10 px-3 py-2">
+                  <input
+                    ref={pageCheckboxRef}
+                    type="checkbox"
+                    aria-label="Pilih semua temuan pada halaman"
+                    checked={allVisibleSelected}
+                    onChange={toggleAll}
+                  />
+                </th>
+              )}
               {COLUMNS.map(({ key, label, extraClass }) => (
                 <th
                   key={key}
@@ -477,40 +599,47 @@ export function FindingsPage() {
                 </th>
               ))}
               <th className="px-3 py-2 font-semibold whitespace-nowrap">Photo Defect</th>
+              <th className="min-w-52 px-3 py-2 font-semibold whitespace-nowrap">
+                Keterangan Improvement
+              </th>
+              <th className="px-3 py-2 font-semibold whitespace-nowrap">Photo Improvement</th>
+              <th className="px-3 py-2 font-semibold whitespace-nowrap">Aksi</th>
             </tr>
           </thead>
           <tbody className="divide-line divide-y">
             {query.isPending && (
               <tr>
-                <td colSpan={8} className="text-muted px-3 py-4">
+                <td colSpan={canEdit ? 11 : 10} className="text-muted px-3 py-4">
                   Memuat…
                 </td>
               </tr>
             )}
             {!query.isPending && rows.length === 0 && (
               <tr>
-                <td colSpan={8} className="text-muted px-3 py-4">
+                <td colSpan={canEdit ? 11 : 10} className="text-muted px-3 py-4">
                   Tidak ada temuan defect.
                 </td>
               </tr>
             )}
             {rows.map((row) => (
               <tr key={row.id} className={selectedIds.has(row.id) ? 'bg-accent-soft/50' : undefined}>
-                <td className="px-3 py-2">
-                  <input
-                    type="checkbox"
-                    aria-label={`Pilih ${row.defectName} ${row.date}`}
-                    checked={selectedIds.has(row.id)}
-                    onChange={() =>
-                      setSelectedIds((current) => {
-                        const next = new Set(current);
-                        if (next.has(row.id)) next.delete(row.id);
-                        else next.add(row.id);
-                        return next;
-                      })
-                    }
-                  />
-                </td>
+                {canEdit && (
+                  <td className="px-3 py-2">
+                    <input
+                      type="checkbox"
+                      aria-label={`Pilih ${row.defectName} ${row.date}`}
+                      checked={selectedIds.has(row.id)}
+                      onChange={() =>
+                        setSelectedIds((current) => {
+                          const next = new Set(current);
+                          if (next.has(row.id)) next.delete(row.id);
+                          else next.add(row.id);
+                          return next;
+                        })
+                      }
+                    />
+                  </td>
+                )}
                 <td className="px-3 py-2 whitespace-nowrap">{row.date}</td>
                 <td className="px-3 py-2 whitespace-nowrap">
                   {row.factory} · {row.cell}
@@ -527,35 +656,43 @@ export function FindingsPage() {
                   <span className="text-xs">{row.title}</span>
                 </td>
                 <td className="px-3 py-2">
-                  <AdminDefectDropdown
-                    ariaLabel={`Defect Name ${row.id}`}
-                    value={row.defectName}
-                    disabled={updateOne.isPending}
-                    onSelect={(defectName) => {
-                      if (defectName !== row.defectName) {
-                        updateOne.mutate({ id: row.id, change: { defectName } });
-                      }
-                    }}
-                  />
+                  {canEdit ? (
+                    <AdminDefectDropdown
+                      ariaLabel={`Defect Name ${row.id}`}
+                      value={row.defectName}
+                      disabled={updateOne.isPending}
+                      onSelect={(defectName) => {
+                        if (defectName !== row.defectName) {
+                          updateOne.mutate({ id: row.id, change: { defectName } });
+                        }
+                      }}
+                    />
+                  ) : (
+                    <span className="font-medium">{row.defectName || '–'}</span>
+                  )}
                 </td>
                 <td className="px-3 py-2">
-                  <input
-                    type="number"
-                    min={1}
-                    max={100000}
-                    aria-label={`Qty ${row.id}`}
-                    defaultValue={row.qty ?? ''}
-                    key={`${row.id}-${row.qty}`}
-                    className={inputClass}
-                    onBlur={(event) => {
-                      const raw = event.target.value.trim();
-                      const parsed = raw === '' ? null : Number.parseInt(raw, 10);
-                      if (raw !== '' && (!Number.isFinite(parsed) || (parsed ?? 0) < 1)) return;
-                      if (parsed !== row.qty) {
-                        updateOne.mutate({ id: row.id, change: { qty: parsed } });
-                      }
-                    }}
-                  />
+                  {canEdit ? (
+                    <input
+                      type="number"
+                      min={1}
+                      max={100000}
+                      aria-label={`Qty ${row.id}`}
+                      defaultValue={row.qty ?? ''}
+                      key={`${row.id}-${row.qty}`}
+                      className={inputClass}
+                      onBlur={(event) => {
+                        const raw = event.target.value.trim();
+                        const parsed = raw === '' ? null : Number.parseInt(raw, 10);
+                        if (raw !== '' && (!Number.isFinite(parsed) || (parsed ?? 0) < 1)) return;
+                        if (parsed !== row.qty) {
+                          updateOne.mutate({ id: row.id, change: { qty: parsed } });
+                        }
+                      }}
+                    />
+                  ) : (
+                    <span>{row.qty ?? '–'}</span>
+                  )}
                 </td>
                 <td className="px-3 py-2">
                   {row.photos.length === 0 ? (
@@ -572,11 +709,372 @@ export function FindingsPage() {
                     </div>
                   )}
                 </td>
+                <td className="px-3 py-2">
+                  {canEdit ? (
+                    <input
+                      aria-label={`Keterangan Improvement ${row.id}`}
+                      defaultValue={row.improvementNotes ?? ''}
+                      key={`${row.id}-${row.improvementNotes ?? ''}`}
+                      placeholder="Keterangan perbaikan…"
+                      maxLength={1000}
+                      className={inputClass}
+                      onBlur={(event) => {
+                        const next = event.target.value.trim();
+                        if (next !== (row.improvementNotes ?? '')) {
+                          updateOne.mutate({ id: row.id, change: { improvementNotes: next } });
+                        }
+                      }}
+                    />
+                  ) : (
+                    <span className="text-xs">{row.improvementNotes || '–'}</span>
+                  )}
+                </td>
+                <td className="px-3 py-2">
+                  {(row.improvementPhotos ?? []).length === 0 ? (
+                    <span className="text-muted text-xs">–</span>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5">
+                      {(row.improvementPhotos ?? []).map((photoId, idx) => (
+                        <FindingPhotoThumb
+                          key={photoId}
+                          photoId={photoId}
+                          alt={`Foto improvement ${row.defectName || 'temuan'} ${idx + 1}`}
+                        />
+                      ))}
+                    </div>
+                  )}
+                </td>
+                <td className="px-3 py-2 whitespace-nowrap">
+                  <div className="flex gap-1.5">
+                    <AdminActionButton onClick={() => openModal('view', row)}>
+                      Lihat
+                    </AdminActionButton>
+                    {canEdit && (
+                      <>
+                        <AdminActionButton onClick={() => openModal('edit', row)}>
+                          Edit
+                        </AdminActionButton>
+                        <AdminActionButton
+                          tone="danger"
+                          disabled={removeOne.isPending}
+                          onClick={() => setConfirmDelete(row)}
+                        >
+                          Hapus
+                        </AdminActionButton>
+                      </>
+                    )}
+                  </div>
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+
+      {modal &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={modal.mode === 'view' ? 'Lihat Temuan Defect' : 'Edit Temuan Defect'}
+            onClick={(event) => {
+              if (event.target === event.currentTarget) setModal(null);
+            }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          >
+            <div className="border-line bg-surface max-h-[90dvh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-xl border p-5 shadow-xl">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="text-lg font-bold">
+                    {modal.mode === 'view' ? 'Detail Temuan Defect' : 'Edit Temuan Defect'}
+                  </h3>
+                  <p className="text-muted text-sm">
+                    {modal.row.date} · {modal.row.factory} · {modal.row.cell} · {modal.row.rqc} (
+                    {modal.row.nik})
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  {modal.mode === 'view' ? (
+                    canEdit ? <Button onClick={() => openModal('edit', modal.row)}>Edit</Button> : null
+                  ) : (
+                    <Button variant="outline" onClick={() => openModal('view', modal.row)}>
+                      Lihat
+                    </Button>
+                  )}
+                  <ModalCloseButton onClick={() => setModal(null)} />
+                </div>
+              </div>
+
+              <div className="border-line bg-canvas rounded-lg border p-3 text-xs">
+                <p className="text-muted">
+                  {modal.row.area}
+                  {modal.row.process ? ` · ${modal.row.process}` : ''}
+                </p>
+                <p className="mt-1 font-medium">{modal.row.title}</p>
+              </div>
+
+              {modal.mode === 'view' ? (
+                <div className="space-y-3 text-sm">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <p className="text-muted text-xs font-semibold">Defect Name</p>
+                      <p className="mt-0.5 font-medium">{modal.row.defectName || '–'}</p>
+                    </div>
+                    <div>
+                      <p className="text-muted text-xs font-semibold">Qty</p>
+                      <p className="mt-0.5 font-medium">{modal.row.qty ?? '–'}</p>
+                    </div>
+                  </div>
+                  <div>
+                    <p className="text-muted text-xs font-semibold">Keterangan Improvement</p>
+                    <p className="mt-0.5">{modal.row.improvementNotes || '–'}</p>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <p className="text-muted mb-1 text-xs font-semibold">Photo Defect</p>
+                      {modal.row.photos.length === 0 ? (
+                        <span className="text-muted text-xs">–</span>
+                      ) : (
+                        <div className="flex flex-wrap gap-2">
+                          {modal.row.photos.map((photoId, idx) => (
+                            <FindingPhotoThumb
+                              key={photoId}
+                              photoId={photoId}
+                              alt={`Foto defect ${idx + 1}`}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <div>
+                      <p className="text-muted mb-1 text-xs font-semibold">Photo Improvement</p>
+                      {(modal.row.improvementPhotos ?? []).length === 0 ? (
+                        <span className="text-muted text-xs">–</span>
+                      ) : (
+                        <div className="flex flex-wrap gap-2">
+                          {(modal.row.improvementPhotos ?? []).map((photoId, idx) => (
+                            <FindingPhotoThumb
+                              key={photoId}
+                              photoId={photoId}
+                              alt={`Foto improvement ${idx + 1}`}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <form
+                  className="space-y-3"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    const trimmed = editQty.trim();
+                    const parsed = trimmed === '' ? null : Number.parseInt(trimmed, 10);
+                    if (trimmed !== '' && (!Number.isFinite(parsed) || (parsed ?? 0) < 1)) return;
+                    updateOne.mutate({
+                      id: modal.row.id,
+                      change: {
+                        defectName: editDefect,
+                        qty: parsed,
+                        improvementNotes: editNotes.trim(),
+                      },
+                    });
+                  }}
+                >
+                  <div>
+                    <span className={labelClass}>Defect Name</span>
+                    <AdminDefectDropdown
+                      ariaLabel="Edit Defect Name"
+                      value={editDefect}
+                      onSelect={setEditDefect}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="edit-finding-qty" className={labelClass}>
+                      Qty
+                    </label>
+                    <input
+                      id="edit-finding-qty"
+                      type="number"
+                      min={1}
+                      max={100000}
+                      className={inputClass}
+                      value={editQty}
+                      onChange={(e) => setEditQty(e.target.value)}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="edit-finding-notes" className={labelClass}>
+                      Keterangan Improvement / Perbaikan
+                    </label>
+                    <textarea
+                      id="edit-finding-notes"
+                      rows={3}
+                      maxLength={1000}
+                      className={inputClass}
+                      placeholder="Jelaskan tindakan improvement / perbaikan"
+                      value={editNotes}
+                      onChange={(e) => setEditNotes(e.target.value)}
+                    />
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <p className="text-muted mb-1 text-xs font-semibold">Photo Defect</p>
+                      <ul className="flex flex-wrap gap-2">
+                        {modal.row.photos.map((photoId, idx) => (
+                          <li key={photoId} className="relative">
+                            <FindingPhotoThumb
+                              photoId={photoId}
+                              alt={`Foto defect ${idx + 1}`}
+                            />
+                            <button
+                              type="button"
+                              aria-label={`Hapus foto defect ${idx + 1}`}
+                              disabled={photoBusy}
+                              onClick={() =>
+                                deletePhoto.mutate({ findingId: modal.row.id, photoId })
+                              }
+                              className="bg-ink absolute -top-1.5 -right-1.5 flex size-6 items-center justify-center rounded-full text-white"
+                            >
+                              <CloseIcon className="size-3.5" />
+                            </button>
+                          </li>
+                        ))}
+                        {modal.row.photos.length < MAX_PHOTOS_PER_FINDING && (
+                          <li>
+                            <label className="border-accent/50 text-accent flex size-12 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md border-2 border-dashed text-center text-[10px] font-semibold">
+                              <CameraIcon className="size-4" />
+                              {photoBusy ? '…' : 'Upload'}
+                              <input
+                                type="file"
+                                accept={PHOTO_MIME_TYPES.join(',')}
+                                className="sr-only"
+                                disabled={photoBusy}
+                                onChange={(e) => {
+                                  const file = e.target.files?.[0];
+                                  e.target.value = '';
+                                  if (file) {
+                                    uploadPhoto.mutate({
+                                      findingId: modal.row.id,
+                                      kind: 'FINDING',
+                                      file,
+                                    });
+                                  }
+                                }}
+                              />
+                            </label>
+                          </li>
+                        )}
+                      </ul>
+                    </div>
+                    <div>
+                      <p className="text-muted mb-1 text-xs font-semibold">Photo Improvement</p>
+                      <ul className="flex flex-wrap gap-2">
+                        {(modal.row.improvementPhotos ?? []).map((photoId, idx) => (
+                          <li key={photoId} className="relative">
+                            <FindingPhotoThumb
+                              photoId={photoId}
+                              alt={`Foto improvement ${idx + 1}`}
+                            />
+                            <button
+                              type="button"
+                              aria-label={`Hapus foto improvement ${idx + 1}`}
+                              disabled={photoBusy}
+                              onClick={() =>
+                                deletePhoto.mutate({ findingId: modal.row.id, photoId })
+                              }
+                              className="bg-ink absolute -top-1.5 -right-1.5 flex size-6 items-center justify-center rounded-full text-white"
+                            >
+                              <CloseIcon className="size-3.5" />
+                            </button>
+                          </li>
+                        ))}
+                        {(modal.row.improvementPhotos ?? []).length < MAX_PHOTOS_PER_FINDING && (
+                          <li>
+                            <label className="border-accent/50 text-accent flex size-12 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md border-2 border-dashed text-center text-[10px] font-semibold">
+                              <CameraIcon className="size-4" />
+                              {photoBusy ? '…' : 'Upload'}
+                              <input
+                                type="file"
+                                accept={PHOTO_MIME_TYPES.join(',')}
+                                className="sr-only"
+                                disabled={photoBusy}
+                                onChange={(e) => {
+                                  const file = e.target.files?.[0];
+                                  e.target.value = '';
+                                  if (file) {
+                                    uploadPhoto.mutate({
+                                      findingId: modal.row.id,
+                                      kind: 'IMPROVEMENT',
+                                      file,
+                                    });
+                                  }
+                                }}
+                              />
+                            </label>
+                          </li>
+                        )}
+                      </ul>
+                    </div>
+                  </div>
+                  {(uploadPhoto.error || deletePhoto.error) && (
+                    <p role="alert" className="text-fail text-xs">
+                      {errorMessage(uploadPhoto.error ?? deletePhoto.error)}
+                    </p>
+                  )}
+                  <div className="flex justify-end gap-2 pt-2">
+                    <Button type="button" variant="outline" onClick={() => setModal(null)}>
+                      Batal
+                    </Button>
+                    <Button type="submit" disabled={updateOne.isPending}>
+                      {updateOne.isPending ? 'Menyimpan…' : 'Simpan'}
+                    </Button>
+                  </div>
+                </form>
+              )}
+            </div>
+          </div>,
+          document.body,
+        )}
+
+      {confirmDelete &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Konfirmasi hapus temuan defect"
+            onClick={(event) => {
+              if (event.target === event.currentTarget) setConfirmDelete(null);
+            }}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          >
+            <div className="border-line bg-surface w-full max-w-md space-y-4 rounded-xl border p-5 shadow-xl">
+              <p className="text-sm font-medium">
+                Hapus temuan defect{' '}
+                <strong>{confirmDelete.defectName || '(tanpa nama)'}</strong> ({confirmDelete.date}
+                )?
+              </p>
+              <div className="flex justify-end gap-2">
+                <Button variant="outline" onClick={() => setConfirmDelete(null)}>
+                  Batal
+                </Button>
+                <Button
+                  className="bg-fail hover:bg-fail/90 text-white"
+                  disabled={removeOne.isPending}
+                  onClick={() => {
+                    const target = confirmDelete;
+                    setConfirmDelete(null);
+                    removeOne.mutate(target.id);
+                  }}
+                >
+                  Hapus
+                </Button>
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )}
 
       <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
         <div className="flex items-center gap-2">

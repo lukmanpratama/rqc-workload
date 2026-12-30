@@ -9,11 +9,18 @@ import { roleHome } from './role-home';
 import { useMe } from './use-auth';
 
 /** `role` membatasi cabang route; peran lain diarahkan ke halaman awalnya sendiri. */
-export function RequireAuth({ role, children }: { role?: UserRole; children?: ReactNode }) {
+export function RequireAuth({
+  role,
+  children,
+}: {
+  role?: UserRole | UserRole[];
+  children?: ReactNode;
+}) {
   const me = useMe();
 
   if (me.data) {
-    if (role && me.data.role !== role) return <Navigate to={roleHome(me.data.role)} replace />;
+    const allowed = Array.isArray(role) ? role.includes(me.data.role) : !role || me.data.role === role;
+    if (!allowed) return <Navigate to={roleHome(me.data.role)} replace />;
     return children ?? <Outlet />;
   }
   if (me.data === null) return <Navigate to="/login" replace />;

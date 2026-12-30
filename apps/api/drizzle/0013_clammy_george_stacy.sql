@@ -1,0 +1,2 @@
+ALTER TABLE "checklist_items" ADD COLUMN "improvement_notes" text DEFAULT '' NOT NULL;--> statement-breakpoint
+ALTER TABLE "validation_findings" ADD COLUMN "improvement_notes" text DEFAULT '' NOT NULL;

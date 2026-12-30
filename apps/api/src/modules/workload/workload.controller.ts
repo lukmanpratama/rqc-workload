@@ -140,10 +140,16 @@ export class WorkloadController {
   addItemPhoto(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
+    @Query('kind') kind: string | undefined,
     @UploadedFile() photo: UploadedPhoto | undefined,
   ) {
     if (!photo) throw new BadRequestException('Foto wajib dilampirkan');
-    return this.workload.addItemPhoto(user.id, id, photo.buffer);
+    return this.workload.addItemPhoto(
+      user.id,
+      id,
+      photo.buffer,
+      kind === 'IMPROVEMENT' ? 'IMPROVEMENT' : 'FINDING',
+    );
   }
 
   @Post('items/:id/findings')
@@ -170,10 +176,16 @@ export class WorkloadController {
   addPhoto(
     @CurrentUser() user: AuthUser,
     @Param('id', ParseUUIDPipe) id: string,
+    @Query('kind') kind: string | undefined,
     @UploadedFile() photo: UploadedPhoto | undefined,
   ) {
     if (!photo) throw new BadRequestException('Foto wajib dilampirkan');
-    return this.workload.addPhoto(user.id, id, photo.buffer);
+    return this.workload.addPhoto(
+      user.id,
+      id,
+      photo.buffer,
+      kind === 'IMPROVEMENT' ? 'IMPROVEMENT' : 'FINDING',
+    );
   }
 
   @Get('photos/:id')
@@ -184,8 +196,7 @@ export class WorkloadController {
   ) {
     const { stream, mimeType } = await this.workload.openPhoto(user.id, id);
     response.set({
-      // Di development web dan API beda port; helmet defaultnya same-origin.
-      'Cross-Origin-Resource-Policy': 'same-site',
+      'Cross-Origin-Resource-Policy': 'cross-origin',
       'Cache-Control': 'private, max-age=3600',
     });
     return new StreamableFile(stream, { type: mimeType });

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -39,6 +40,10 @@ import {
   defectMasterSchema,
   type ImportQuery,
   importQuerySchema,
+  type PoFacetQuery,
+  poFacetQuerySchema,
+  type PoListQuery,
+  poListQuerySchema,
   type PoMasterInput,
   poMasterSchema,
   type PointInput,
@@ -61,6 +66,9 @@ import { AdminMastersService } from './admin-masters.service.js';
 
 const MAX_IMPORT_MB = 25;
 const upload = FileInterceptor('file', {
+  limits: { fileSize: MAX_IMPORT_MB * 1024 * 1024, files: 1 },
+});
+const photoUpload = FileInterceptor('photo', {
   limits: { fileSize: MAX_IMPORT_MB * 1024 * 1024, files: 1 },
 });
 
@@ -115,8 +123,13 @@ export class AdminController {
   // ---------- Master PO ----------
 
   @Get('po-masters')
-  poList(@Query(new ZodValidationPipe(adminListQuerySchema)) query: AdminListQuery) {
+  poList(@Query(new ZodValidationPipe(poListQuerySchema)) query: PoListQuery) {
     return this.masters.poList(query);
+  }
+
+  @Get('po-masters/facets')
+  poFacets(@Query(new ZodValidationPipe(poFacetQuerySchema)) query: PoFacetQuery) {
+    return this.masters.poFacets(query);
   }
 
   @Post('po-masters')
@@ -266,11 +279,13 @@ export class AdminController {
 
   // ---------- Data checklist ----------
 
+  @Roles('ADMIN', 'SPV')
   @Get('cells')
   cellList(@Query(new ZodValidationPipe(adminChecklistQuerySchema)) query: AdminChecklistQuery) {
     return this.checklists.list(query);
   }
 
+  @Roles('ADMIN', 'SPV')
   @Get('cells/facets')
   cellFilterOptions(
     @Query(new ZodValidationPipe(adminChecklistFacetQuerySchema))
@@ -279,6 +294,7 @@ export class AdminController {
     return this.checklists.filterOptions(query);
   }
 
+  @Roles('ADMIN', 'SPV')
   @Get('cells-export')
   async cellExport(
     @Query(new ZodValidationPipe(adminExportQuerySchema))
@@ -292,6 +308,7 @@ export class AdminController {
     );
   }
 
+  @Roles('ADMIN', 'SPV')
   @Get('cells-export-xlsx')
   async cellExportXlsx(
     @Query(new ZodValidationPipe(adminExportQuerySchema))
@@ -306,6 +323,7 @@ export class AdminController {
     return new StreamableFile(data);
   }
 
+  @Roles('ADMIN', 'SPV')
   @Get('cells-export-pdf')
   async cellExportPdf(
     @Query(new ZodValidationPipe(adminExportQuerySchema))
@@ -343,6 +361,7 @@ export class AdminController {
     return this.checklists.importChecklist(file?.buffer);
   }
 
+  @Roles('ADMIN', 'SPV')
   @Get('cells/:id')
   cellDetail(@Param('id', ParseUUIDPipe) id: string) {
     return this.checklists.detail(id);
@@ -362,6 +381,56 @@ export class AdminController {
     return this.checklists.removeCell(id);
   }
 
+  @Get('factory-options')
+  factoryOptions() {
+    return this.checklists.factoryOptions();
+  }
+
+  @Get('model-options')
+  modelOptions() {
+    return this.checklists.modelOptions();
+  }
+
+  @Post('items/:id/photos')
+  @UseInterceptors(photoUpload)
+  itemPhotoAdd(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('kind') kind: string | undefined,
+    @UploadedFile() file: UploadedCsv | undefined,
+  ) {
+    if (!file) throw new BadRequestException('Foto wajib dilampirkan');
+    return this.checklists.addItemPhoto(
+      id,
+      file.buffer,
+      kind === 'IMPROVEMENT' ? 'IMPROVEMENT' : 'FINDING',
+    );
+  }
+
+  @Delete('item-photos/:id')
+  itemPhotoRemove(@Param('id', ParseUUIDPipe) id: string) {
+    return this.checklists.removeItemPhoto(id);
+  }
+
+  @Post('findings/:id/photos')
+  @UseInterceptors(photoUpload)
+  findingPhotoAdd(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query('kind') kind: string | undefined,
+    @UploadedFile() file: UploadedCsv | undefined,
+  ) {
+    if (!file) throw new BadRequestException('Foto wajib dilampirkan');
+    return this.checklists.addFindingPhoto(
+      id,
+      file.buffer,
+      kind === 'IMPROVEMENT' ? 'IMPROVEMENT' : 'FINDING',
+    );
+  }
+
+  @Delete('photos/:id')
+  findingPhotoRemove(@Param('id', ParseUUIDPipe) id: string) {
+    return this.checklists.removeFindingPhoto(id);
+  }
+
   @Patch('items/:id')
   itemUpdate(
     @Param('id', ParseUUIDPipe) id: string,
@@ -378,6 +447,7 @@ export class AdminController {
     return this.checklists.bulkUpdateFindings(body);
   }
 
+  @Roles('ADMIN', 'SPV')
   @Get('findings/facets')
   findingFacets(
     @Query(new ZodValidationPipe(adminFindingsFacetQuerySchema)) query: AdminFindingsFacetQuery,
@@ -385,6 +455,7 @@ export class AdminController {
     return this.checklists.findingFacets(query);
   }
 
+  @Roles('ADMIN', 'SPV')
   @Get('findings-export')
   async findingExport(
     @Query(new ZodValidationPipe(adminFindingsFacetQuerySchema)) query: AdminFindingsFacetQuery,
@@ -397,6 +468,7 @@ export class AdminController {
     );
   }
 
+  @Roles('ADMIN', 'SPV')
   @Get('findings-export-xlsx')
   async findingExportXlsx(
     @Query(new ZodValidationPipe(adminFindingsFacetQuerySchema)) query: AdminFindingsFacetQuery,
@@ -410,6 +482,7 @@ export class AdminController {
     return new StreamableFile(data);
   }
 
+  @Roles('ADMIN', 'SPV')
   @Get('findings-export-pdf')
   async findingExportPdf(
     @Query(new ZodValidationPipe(adminFindingsFacetQuerySchema)) query: AdminFindingsFacetQuery,
@@ -423,6 +496,7 @@ export class AdminController {
     return new StreamableFile(data);
   }
 
+  @Roles('ADMIN', 'SPV')
   @Get('findings')
   findingList(@Query(new ZodValidationPipe(adminFindingsQuerySchema)) query: AdminFindingsQuery) {
     return this.checklists.findingList(query);
@@ -434,6 +508,12 @@ export class AdminController {
     @Body(new ZodValidationPipe(updateFindingSchema)) body: UpdateFindingInput,
   ) {
     return this.checklists.updateFinding(id, body);
+  }
+
+  @Delete('findings/:id')
+  @ResponseMessage('Temuan defect dihapus')
+  findingRemove(@Param('id', ParseUUIDPipe) id: string) {
+    return this.checklists.removeFinding(id);
   }
 
   @Delete('checklists/:id')

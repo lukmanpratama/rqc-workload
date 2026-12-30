@@ -56,6 +56,7 @@ export interface AdminCellRowDto {
   nik: string;
   rqc: string;
   poNumber: string;
+  model: string;
   sent: boolean;
   ok: number;
   notOk: number;
@@ -67,7 +68,9 @@ export interface AdminFindingDto {
   id: string;
   defectName: string;
   qty: number | null;
+  improvementNotes?: string;
   photos: string[];
+  improvementPhotos?: string[];
 }
 
 export interface AdminItemDto {
@@ -82,12 +85,15 @@ export interface AdminItemDto {
   result: 'OK' | 'NOT_OK' | 'NA' | null;
   remarks: string;
   supervisor: string;
+  improvementNotes?: string;
   findingCount: number;
   photos: string[];
+  improvementPhotos?: string[];
   findings: AdminFindingDto[];
 }
 
 export interface AdminCellDetailDto extends AdminCellRowDto {
+  cellNumber?: number;
   article: string;
   model: string;
   destination: string;
@@ -106,5 +112,7 @@ export interface AdminFindingRowDto {
   title: string;
   defectName: string;
   qty: number | null;
+  improvementNotes?: string;
   photos: string[];
+  improvementPhotos?: string[];
 }

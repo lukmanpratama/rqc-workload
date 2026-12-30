@@ -40,7 +40,7 @@ export interface ModelAreaEntry {
   areas: string[];
 }
 
-/** Ubah `areaModels` (area -> "M1, M2") menjadi daftar `Model -> Areas[]` terurut. */
+/** Ubah `areaModels` (area -> "M1, M2") dan `model` menjadi daftar `Model -> Areas[]` terurut. */
 export function deriveModelEntries(cell: CellCheckDto, orderedAreas: string[]): ModelAreaEntry[] {
   const map = new Map<string, string[]>();
   for (const area of orderedAreas) {
@@ -49,6 +49,9 @@ export function deriveModelEntries(cell: CellCheckDto, orderedAreas: string[]): 
       if (list) list.push(area);
       else map.set(model, [area]);
     }
+  }
+  for (const model of parseModels(cell.model)) {
+    if (!map.has(model)) map.set(model, []);
   }
   return [...map.entries()].map(([model, areas]) => ({ model, areas }));
 }
@@ -195,11 +198,18 @@ export function ModelAreaPicker({
     ({ area, models }: { area: string; models: string[] }) =>
       workloadApi.updateCell(cell.id, { area, models }),
   );
+  const saveModels = useChecklistMutation((models: string[]) =>
+    workloadApi.updateCell(cell.id, { models }),
+  );
 
   const removeModel = useChecklistMutation(async (modelToRemove: string) => {
     const affectedAreas = orderedAreas.filter((area) =>
       parseModels(mergedAreaModels[area]).includes(modelToRemove),
     );
+    if (affectedAreas.length === 0) {
+      const remaining = parseModels(cell.model).filter((m) => m !== modelToRemove);
+      return workloadApi.updateCell(cell.id, { models: remaining });
+    }
     let lastResponse = await workloadApi.updateCell(cell.id, {
       area: affectedAreas[0] ?? orderedAreas[0] ?? '',
       models: parseModels(mergedAreaModels[affectedAreas[0] ?? '']).filter(
@@ -229,7 +239,7 @@ export function ModelAreaPicker({
     : activeDrafts;
 
   const isPending = removeModel.isPending;
-  const error = updateArea.error ?? removeModel.error;
+  const error = updateArea.error ?? saveModels.error ?? removeModel.error;
 
   const toggleArea = (model: string, area: string) => {
     const current = parseModels(mergedAreaModels[area]);
@@ -307,6 +317,8 @@ export function ModelAreaPicker({
       if (!exists) return [...prev, { id: `draft-${Date.now()}`, model }];
       return prev.map((d) => (d.id === draftId ? { ...d, model } : d));
     });
+    const nextModels = [...new Set([...usedModels, model].filter(Boolean))];
+    saveModels.mutate(nextModels);
   };
 
   const handleRemoveDraft = (draftId: string) => {

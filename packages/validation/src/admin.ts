@@ -90,6 +90,22 @@ export const poMasterSchema = z.object({
 });
 export type PoMasterInput = z.infer<typeof poMasterSchema>;
 
+export const poListQuerySchema = adminListQuerySchema.extend({
+  filterPo: filterValues(30),
+  filterArticle: filterValues(30),
+  filterModel: filterValues(100),
+  filterDestination: filterValues(100),
+  filterCell: filterValues(20),
+  filterFactory: filterValues(10),
+});
+export type PoListQuery = z.infer<typeof poListQuerySchema>;
+
+export const poFacetQuerySchema = z.object({
+  q: text(100).default(''),
+  field: z.enum(['poNumber', 'article', 'model', 'destination', 'cellCode', 'factoryCode']),
+});
+export type PoFacetQuery = z.infer<typeof poFacetQuerySchema>;
+
 export const defectMasterSchema = z.object({
   area: required(50, 'Area'),
   name: required(100, 'Defect Name'),
@@ -125,13 +141,27 @@ export const adminChecklistQuerySchema = adminListQuerySchema.extend({
   filterNik: filterValues(30),
   filterRqc: filterValues(100),
   filterPo: filterValues(100),
+  filterModel: filterValues(200),
   filterOk: filterValues(10),
   filterNotOk: filterValues(10),
   filterNa: filterValues(10),
   filterPending: filterValues(10),
   filterStatus: filterValues(20),
   sortBy: z
-    .enum(['date', 'factory', 'cell', 'nik', 'rqc', 'po', 'ok', 'notOk', 'na', 'pending', 'status'])
+    .enum([
+      'date',
+      'factory',
+      'cell',
+      'nik',
+      'rqc',
+      'po',
+      'model',
+      'ok',
+      'notOk',
+      'na',
+      'pending',
+      'status',
+    ])
     .default('date'),
   sortOrder: z.enum(['asc', 'desc']).default('desc'),
 });
@@ -145,6 +175,7 @@ export const adminChecklistFacetQuerySchema = adminChecklistQuerySchema.extend({
     'nik',
     'rqc',
     'po',
+    'model',
     'ok',
     'notOk',
     'na',
@@ -167,10 +198,14 @@ export const adminItemSchema = z
     result: z.enum(ACTIVITY_RESULTS).nullable().optional(),
     remarks: text(1000).optional(),
     supervisor: text(150).optional(),
+    improvementNotes: text(1000).optional(),
   })
   .refine(
     (value) =>
-      value.result !== undefined || value.remarks !== undefined || value.supervisor !== undefined,
+      value.result !== undefined ||
+      value.remarks !== undefined ||
+      value.supervisor !== undefined ||
+      value.improvementNotes !== undefined,
     {
       message: 'Tidak ada perubahan',
     },
@@ -180,12 +215,23 @@ export type AdminItemInput = z.infer<typeof adminItemSchema>;
 export const adminCellSchema = z
   .object({
     poMasterId: z.int().positive().nullable().optional(),
+    factoryName: text(50).optional(),
+    cellNumber: z.coerce.number().int().min(1).max(99).optional(),
+    model: text(200).optional(),
     /** true membuka kembali Cell yang sudah dikirim agar RQC dapat memperbaikinya. */
     reopen: z.boolean().optional(),
   })
-  .refine((value) => value.poMasterId !== undefined || value.reopen !== undefined, {
-    message: 'Tidak ada perubahan',
-  });
+  .refine(
+    (value) =>
+      value.poMasterId !== undefined ||
+      value.factoryName !== undefined ||
+      value.cellNumber !== undefined ||
+      value.model !== undefined ||
+      value.reopen !== undefined,
+    {
+      message: 'Tidak ada perubahan',
+    },
+  );
 export type AdminCellInput = z.infer<typeof adminCellSchema>;
 
 export const mdCalibrationSessionSchema = z.object({
@@ -242,5 +288,6 @@ export const adminBulkFindingsSchema = z.object({
   ids: z.array(z.string().min(1)).min(1),
   defectName: text(100).min(1).optional(),
   qty: z.coerce.number().int().min(0).max(9999).nullable().optional(),
+  improvementNotes: text(1000).optional(),
 });
 export type AdminBulkFindingsInput = z.infer<typeof adminBulkFindingsSchema>;

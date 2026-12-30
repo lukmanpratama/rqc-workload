@@ -1,3 +1,5 @@
+import { Link } from 'react-router';
+
 import { Button } from '@/components/ui/button';
 import { errorMessage } from '@/lib/api-client';
 
@@ -34,9 +36,13 @@ export function ProfilePage() {
         </p>
       )}
 
+      <Button asChild variant="outline" className="mt-4 w-full">
+        <Link to="/dashboard">Dashboard View</Link>
+      </Button>
+
       <Button
         variant="outline"
-        className="text-fail mt-4 w-full"
+        className="text-fail mt-3 w-full"
         disabled={logout.isPending}
         onClick={() => logout.mutate()}
       >

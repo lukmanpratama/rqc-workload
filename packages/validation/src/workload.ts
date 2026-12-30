@@ -44,13 +44,15 @@ export const updateItemSchema = z
       .optional(),
     remarks: text(1000).optional(),
     supervisor: text(150).optional(),
+    improvementNotes: text(1000).optional(),
   })
   .refine(
     (value) =>
       value.result !== undefined ||
       value.detail !== undefined ||
       value.remarks !== undefined ||
-      value.supervisor !== undefined,
+      value.supervisor !== undefined ||
+      value.improvementNotes !== undefined,
     { message: 'Tidak ada perubahan' },
   )
   .refine((value) => !(value.result && value.detail), {
@@ -60,6 +62,7 @@ export const updateItemSchema = z
 export const updateFindingSchema = z.object({
   defectName: text(100).optional(),
   qty: z.int('Qty harus bilangan bulat').min(1, 'Qty minimal 1').max(100_000).nullable().optional(),
+  improvementNotes: text(1000).optional(),
 });
 
 export const historyQuerySchema = z.object({

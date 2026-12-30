@@ -107,13 +107,21 @@ export class ChecklistReader {
           blocks.push(block);
         }
 
-        const itemFindings: FindingDto[] = (findings.get(item.id) ?? []).map((finding) => ({
-          id: finding.id,
-          defectName: finding.defectName,
-          qty: finding.qty,
-          photos: (photos.get(finding.id) ?? []).map((photo) => ({ id: photo.id })),
-        }));
+        const itemFindings: FindingDto[] = (findings.get(item.id) ?? []).map((finding) => {
+          const all = photos.get(finding.id) ?? [];
+          return {
+            id: finding.id,
+            defectName: finding.defectName,
+            qty: finding.qty,
+            improvementNotes: finding.improvementNotes,
+            photos: all.filter((p) => p.kind !== 'IMPROVEMENT').map((p) => ({ id: p.id })),
+            improvementPhotos: all
+              .filter((p) => p.kind === 'IMPROVEMENT')
+              .map((p) => ({ id: p.id })),
+          };
+        });
 
+        const allItemPhotos = itemPhotos.get(item.id) ?? [];
         block.items.push({
           id: item.id,
           number: item.number,
@@ -124,7 +132,13 @@ export class ChecklistReader {
           result: item.result,
           remarks: item.remarks,
           supervisor: item.supervisor,
-          photos: (itemPhotos.get(item.id) ?? []).map((photo) => ({ id: photo.id })),
+          improvementNotes: item.improvementNotes,
+          photos: allItemPhotos
+            .filter((p) => p.kind !== 'IMPROVEMENT')
+            .map((p) => ({ id: p.id })),
+          improvementPhotos: allItemPhotos
+            .filter((p) => p.kind === 'IMPROVEMENT')
+            .map((p) => ({ id: p.id })),
           findings: itemFindings,
           issues: itemIssues({ ...item, findings: itemFindings }),
         });

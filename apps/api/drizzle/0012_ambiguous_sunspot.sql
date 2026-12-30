@@ -1,0 +1,2 @@
+ALTER TABLE "checklist_item_photos" ADD COLUMN "kind" varchar(20) DEFAULT 'FINDING' NOT NULL;--> statement-breakpoint
+ALTER TABLE "defect_photos" ADD COLUMN "kind" varchar(20) DEFAULT 'FINDING' NOT NULL;

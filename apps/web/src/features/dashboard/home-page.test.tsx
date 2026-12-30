@@ -83,10 +83,12 @@ describe('HomePage', () => {
     expect(screen.getByRole('link', { name: /MD Calibration/ })).toBeTruthy();
   });
 
-  it('tidak meminta data workload untuk akun SPV', () => {
+  it('tidak meminta data workload untuk akun SPV dan menampilkan Report Menu', () => {
     const fetchMock = renderAs('SPV');
 
-    expect(screen.getByText(/Monitoring checklist RQC belum tersedia/)).toBeTruthy();
+    expect(screen.getByText('Report Stopline')).toBeTruthy();
+    expect(screen.getByText('Product Quality Review')).toBeTruthy();
+    expect(screen.getAllByText(/Report belum siap karena belum ada form inputnya/)).toHaveLength(2);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

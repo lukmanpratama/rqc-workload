@@ -1,17 +1,23 @@
-import type {
-  AdminCellDetailDto,
-  AdminCellRowDto,
-  AdminFindingDto,
-  AdminItemDto,
-  ImportResultDto,
+import {
+  type AdminCellDetailDto,
+  type AdminCellRowDto,
+  type AdminFindingDto,
+  type AdminItemDto,
+  type ImportResultDto,
+  MAX_PHOTOS_PER_FINDING,
+  MAX_PHOTOS_PER_ITEM,
+  PHOTO_MIME_TYPES,
 } from '@rqc/shared';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { inputClass, labelClass } from '@/components/forms/field-styles';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { CameraIcon, CloseIcon } from '@/components/ui/icons';
+import { useMe } from '@/features/auth/use-auth';
+import { shrinkImage } from '@/features/workload/shrink-image';
 import { apiRequest, apiUrl, errorMessage } from '@/lib/api-client';
 
 import {
@@ -53,15 +59,87 @@ function PhotoGallery({ photos, label }: { photos: string[]; label: string }) {
   );
 }
 
+function EditablePhotoGallery({
+  photos,
+  label,
+  uploadLabel,
+  maxPhotos,
+  busy,
+  onUpload,
+  onRemove,
+}: {
+  photos: string[];
+  label: string;
+  uploadLabel: string;
+  maxPhotos: number;
+  busy: boolean;
+  onUpload: (file: File) => void;
+  onRemove: (photoId: string) => void;
+}) {
+  return (
+    <div className="mt-1.5">
+      <p className="text-muted mb-1 text-[11px] font-semibold">{label}</p>
+      <ul aria-label={label} className="flex flex-wrap gap-2">
+        {photos.map((photoId, index) => (
+          <li key={photoId} className="relative">
+            <a href={apiUrl(`/dashboard/photos/${photoId}`)} target="_blank" rel="noreferrer">
+              <img
+                src={apiUrl(`/dashboard/photos/${photoId}`)}
+                alt={`${label} ${index + 1}`}
+                className="border-line size-16 rounded-md border object-cover"
+              />
+            </a>
+            <button
+              type="button"
+              aria-label={`Hapus ${label} ${index + 1}`}
+              disabled={busy}
+              onClick={() => onRemove(photoId)}
+              className="bg-ink absolute -top-1.5 -right-1.5 flex size-6 items-center justify-center rounded-full text-white"
+            >
+              <CloseIcon className="size-3.5" />
+            </button>
+          </li>
+        ))}
+        {photos.length < maxPhotos && (
+          <li>
+            <label className="border-accent/50 text-accent flex size-16 cursor-pointer flex-col items-center justify-center gap-0.5 rounded-md border-2 border-dashed text-center text-[10px] font-semibold">
+              <CameraIcon className="size-4" />
+              {busy ? '…' : uploadLabel}
+              <input
+                type="file"
+                accept={PHOTO_MIME_TYPES.join(',')}
+                className="sr-only"
+                disabled={busy}
+                onChange={(event) => {
+                  const file = event.target.files?.[0];
+                  event.target.value = '';
+                  if (file) onUpload(file);
+                }}
+              />
+            </label>
+          </li>
+        )}
+      </ul>
+    </div>
+  );
+}
+
 function FindingEditor({
   finding,
+  photoBusy,
   onSave,
+  onUploadPhoto,
+  onRemovePhoto,
 }: {
   finding: AdminFindingDto;
-  onSave: (change: { defectName?: string; qty?: number | null }) => void;
+  photoBusy: boolean;
+  onSave: (change: { defectName?: string; qty?: number | null; improvementNotes?: string }) => void;
+  onUploadPhoto: (kind: 'FINDING' | 'IMPROVEMENT', file: File) => void;
+  onRemovePhoto: (photoId: string) => void;
 }) {
   const [defectName, setDefectName] = useState(finding.defectName);
   const [qtyText, setQtyText] = useState(finding.qty === null ? '' : String(finding.qty));
+  const [improvementNotes, setImprovementNotes] = useState(finding.improvementNotes ?? '');
 
   const saveQty = () => {
     const trimmed = qtyText.trim();
@@ -97,23 +175,68 @@ function FindingEditor({
           onBlur={saveQty}
         />
       </div>
-      <PhotoGallery photos={finding.photos} label={`Foto defect ${finding.defectName || 'temuan'}`} />
+      <EditablePhotoGallery
+        photos={finding.photos}
+        label="Photo Defect"
+        uploadLabel="Upload"
+        maxPhotos={MAX_PHOTOS_PER_FINDING}
+        busy={photoBusy}
+        onUpload={(file) => onUploadPhoto('FINDING', file)}
+        onRemove={onRemovePhoto}
+      />
+      <input
+        aria-label={`Keterangan improvement: ${finding.id}`}
+        className={inputClass}
+        placeholder="Keterangan Improvement / Perbaikan"
+        maxLength={1000}
+        value={improvementNotes}
+        onChange={(event) => setImprovementNotes(event.target.value)}
+        onBlur={() => {
+          if (improvementNotes !== (finding.improvementNotes ?? '')) {
+            onSave({ improvementNotes });
+          }
+        }}
+      />
+      <EditablePhotoGallery
+        photos={finding.improvementPhotos ?? []}
+        label="Photo Improvement"
+        uploadLabel="Upload"
+        maxPhotos={MAX_PHOTOS_PER_FINDING}
+        busy={photoBusy}
+        onUpload={(file) => onUploadPhoto('IMPROVEMENT', file)}
+        onRemove={onRemovePhoto}
+      />
     </li>
   );
 }
 
 function ItemEditor({
   item,
+  photoBusy,
   onSave,
   onSaveFinding,
+  onUploadItemPhoto,
+  onRemoveItemPhoto,
+  onUploadFindingPhoto,
+  onRemoveFindingPhoto,
 }: {
   item: AdminItemDto;
+  photoBusy: boolean;
   onSave: (change: object) => void;
-  onSaveFinding: (findingId: string, change: { defectName?: string; qty?: number | null }) => void;
+  onSaveFinding: (
+    findingId: string,
+    change: { defectName?: string; qty?: number | null; improvementNotes?: string },
+  ) => void;
+  onUploadItemPhoto: (kind: 'FINDING' | 'IMPROVEMENT', file: File) => void;
+  onRemoveItemPhoto: (photoId: string) => void;
+  onUploadFindingPhoto: (findingId: string, kind: 'FINDING' | 'IMPROVEMENT', file: File) => void;
+  onRemoveFindingPhoto: (photoId: string) => void;
 }) {
   const [remarks, setRemarks] = useState(item.remarks);
   const [supervisor, setSupervisor] = useState(item.supervisor);
+  const [improvementNotes, setImprovementNotes] = useState(item.improvementNotes ?? '');
   const canHaveRemarks = item.type !== 'VALIDATION' && item.result === 'NOT_OK';
+  const showImprovement = item.type !== 'VALIDATION' && item.result === 'NOT_OK';
 
   return (
     <li className="border-line space-y-2 border-b py-3 last:border-b-0">
@@ -160,14 +283,51 @@ function ItemEditor({
           </>
         )}
       </div>
-      <PhotoGallery photos={item.photos} label="Foto checklist" />
+      {(showImprovement || item.photos.length > 0) && (
+        <EditablePhotoGallery
+          photos={item.photos}
+          label="Foto Checklist"
+          uploadLabel="Upload"
+          maxPhotos={MAX_PHOTOS_PER_ITEM}
+          busy={photoBusy}
+          onUpload={(file) => onUploadItemPhoto('FINDING', file)}
+          onRemove={onRemoveItemPhoto}
+        />
+      )}
+      {showImprovement && (
+        <div className="space-y-2">
+          <input
+            aria-label={`Keterangan improvement: ${item.title}`}
+            className={inputClass}
+            placeholder="Keterangan Improvement / Perbaikan"
+            maxLength={1000}
+            value={improvementNotes}
+            onChange={(event) => setImprovementNotes(event.target.value)}
+            onBlur={() =>
+              improvementNotes !== (item.improvementNotes ?? '') && onSave({ improvementNotes })
+            }
+          />
+          <EditablePhotoGallery
+            photos={item.improvementPhotos ?? []}
+            label="Foto Improvement"
+            uploadLabel="Upload"
+            maxPhotos={MAX_PHOTOS_PER_ITEM}
+            busy={photoBusy}
+            onUpload={(file) => onUploadItemPhoto('IMPROVEMENT', file)}
+            onRemove={onRemoveItemPhoto}
+          />
+        </div>
+      )}
       {item.findings.length > 0 && (
         <ul className="space-y-2">
           {item.findings.map((finding) => (
             <FindingEditor
-              key={`${finding.id}:${finding.defectName}:${finding.qty}`}
+              key={`${finding.id}:${finding.defectName}:${finding.qty}:${finding.improvementNotes ?? ''}`}
               finding={finding}
+              photoBusy={photoBusy}
               onSave={(change) => onSaveFinding(finding.id, change)}
+              onUploadPhoto={(kind, file) => onUploadFindingPhoto(finding.id, kind, file)}
+              onRemovePhoto={onRemoveFindingPhoto}
             />
           ))}
         </ul>
@@ -176,20 +336,128 @@ function ItemEditor({
   );
 }
 
+function CellMetaEditor({
+  cell,
+  saving,
+  onSave,
+}: {
+  cell: AdminCellDetailDto;
+  saving: boolean;
+  onSave: (change: { factoryName: string; cellNumber: number; model: string }) => void;
+}) {
+  const modelListId = useId();
+  const initialCellNumber =
+    cell.cellNumber ?? (Number.parseInt(cell.cell.replace(/\D+/g, ''), 10) || 1);
+  const [factoryName, setFactoryName] = useState(cell.factory);
+  const [cellNumber, setCellNumber] = useState(String(initialCellNumber));
+  const [model, setModel] = useState(cell.model);
+
+  const factoriesQuery = useQuery({
+    queryKey: ['admin', 'factory-options'],
+    queryFn: async ({ signal }) =>
+      (await apiRequest<string[]>('/admin/factory-options', { signal })).data,
+    staleTime: 10 * 60_000,
+  });
+  const modelsQuery = useQuery({
+    queryKey: ['admin', 'model-options'],
+    queryFn: async ({ signal }) =>
+      (await apiRequest<string[]>('/admin/model-options', { signal })).data,
+    staleTime: 10 * 60_000,
+  });
+
+  const factoryOptions = factoriesQuery.data?.length
+    ? factoriesQuery.data.includes(factoryName)
+      ? factoriesQuery.data
+      : [factoryName, ...factoriesQuery.data]
+    : [factoryName];
+
+  return (
+    <form
+      className="border-line bg-canvas grid gap-2 rounded-lg border p-3 sm:grid-cols-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const num = Number.parseInt(cellNumber, 10);
+        if (!Number.isFinite(num) || num < 1 || num > 99) return;
+        onSave({ factoryName, cellNumber: num, model: model.trim() });
+      }}
+    >
+      <div>
+        <label htmlFor="edit-cell-factory" className={labelClass}>
+          Factory
+        </label>
+        <select
+          id="edit-cell-factory"
+          className={inputClass}
+          value={factoryName}
+          onChange={(e) => setFactoryName(e.target.value)}
+        >
+          {factoryOptions.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div>
+        <label htmlFor="edit-cell-number" className={labelClass}>
+          Cell
+        </label>
+        <input
+          id="edit-cell-number"
+          type="number"
+          min={1}
+          max={99}
+          className={inputClass}
+          value={cellNumber}
+          onChange={(e) => setCellNumber(e.target.value)}
+        />
+      </div>
+      <div>
+        <label htmlFor="edit-cell-model" className={labelClass}>
+          Model
+        </label>
+        <input
+          id="edit-cell-model"
+          list={modelListId}
+          className={inputClass}
+          placeholder="Nama model…"
+          maxLength={200}
+          value={model}
+          onChange={(e) => setModel(e.target.value)}
+        />
+        <datalist id={modelListId}>
+          {(modelsQuery.data ?? []).map((m) => (
+            <option key={m} value={m} />
+          ))}
+        </datalist>
+      </div>
+      <div className="flex items-end">
+        <Button type="submit" disabled={saving} className="w-full">
+          {saving ? 'Menyimpan…' : 'Simpan Info Cell'}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 function CellDetail({
   id,
   mode,
+  canEdit = true,
   onClose,
   onView,
   onEdit,
 }: {
   id: string;
   mode: 'view' | 'edit';
+  canEdit?: boolean;
   onClose: () => void;
   onView: () => void;
   onEdit: () => void;
 }) {
+  const queryClient = useQueryClient();
   const detail = useAdminDetail<AdminCellDetailDto>('cells', id);
+  const changeCell = useAdminMutation((change: object) => adminApi.update('cells', id, change));
   const changeItem = useAdminMutation(({ itemId, change }: { itemId: string; change: object }) =>
     adminApi.update('items', itemId, change),
   );
@@ -197,6 +465,29 @@ function CellDetail({
     ({ findingId, change }: { findingId: string; change: object }) =>
       adminApi.update('findings', findingId, change),
   );
+  const uploadPhoto = useMutation({
+    mutationFn: async ({
+      url,
+      file,
+    }: {
+      url: string;
+      file: File;
+    }) => {
+      const form = new FormData();
+      form.set('photo', await shrinkImage(file));
+      return (await apiRequest<AdminCellDetailDto>(url, { method: 'POST', body: form })).data;
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['admin'] });
+    },
+  });
+  const deletePhoto = useMutation({
+    mutationFn: async (url: string) =>
+      (await apiRequest<AdminCellDetailDto>(url, { method: 'DELETE' })).data,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['admin'] });
+    },
+  });
   const reopen = useAdminMutation(() => adminApi.update('cells', id, { reopen: true }));
   const removeCell = useAdminMutation(() => adminApi.remove('cells', id));
   const removeChecklist = useAdminMutation((checklistId: string) =>
@@ -204,11 +495,15 @@ function CellDetail({
   );
   const error =
     detail.error ??
+    changeCell.error ??
     changeItem.error ??
     changeFinding.error ??
+    uploadPhoto.error ??
+    deletePhoto.error ??
     reopen.error ??
     removeCell.error ??
     removeChecklist.error;
+  const photoBusy = uploadPhoto.isPending || deletePhoto.isPending;
   const cell = detail.data;
 
   useEffect(() => {
@@ -254,8 +549,9 @@ function CellDetail({
                 {cell.date} · {cell.nik} · {cell.rqc}
               </p>
               <p className="text-sm">
-                PO {cell.poNumber || '–'} · {cell.article || '–'} · {cell.model || '–'} ·{' '}
-                {cell.destination || '–'}
+                Model {cell.model || '–'}
+                {cell.poNumber ? ` · PO ${cell.poNumber}` : ''}
+                {cell.article ? ` · ${cell.article}` : ''}
               </p>
               <p className="mt-1 flex gap-2 text-xs">
                 <Badge tone={cell.sent ? 'ok' : 'neutral'}>{cell.sent ? 'Terkirim' : 'Draft'}</Badge>
@@ -267,7 +563,7 @@ function CellDetail({
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {mode === 'view' ? (
-                <Button onClick={onEdit}>Edit</Button>
+                canEdit ? <Button onClick={onEdit}>Edit</Button> : null
               ) : (
                 <>
                   <Button variant="outline" onClick={onView}>
@@ -318,6 +614,14 @@ function CellDetail({
             </div>
           </div>
 
+          {mode === 'edit' && (
+            <CellMetaEditor
+              key={`${cell.id}:${cell.factory}:${cell.cell}:${cell.model}`}
+              cell={cell}
+              saving={changeCell.isPending}
+              onSave={(change) => changeCell.mutate(change)}
+            />
+          )}
           {error && (
             <p role="alert" className="bg-fail-soft text-fail rounded-lg px-3 py-2 text-sm">
               {errorMessage(error)}
@@ -356,7 +660,9 @@ function CellDetail({
                   </div>
                   {item.remarks && <p>Remarks: {item.remarks}</p>}
                   {item.supervisor && <p>Pengawas: {item.supervisor}</p>}
+                  {item.improvementNotes && <p>Keterangan Improvement: {item.improvementNotes}</p>}
                   <PhotoGallery photos={item.photos} label="Foto checklist" />
+                  <PhotoGallery photos={item.improvementPhotos ?? []} label="Foto improvement" />
                   {item.findings.length > 0 && (
                     <div className="bg-fail-soft mt-1.5 space-y-2 rounded-lg p-2.5">
                       <p className="text-fail text-xs font-bold">Defect</p>
@@ -366,9 +672,18 @@ function CellDetail({
                             <p className="font-semibold">
                               {finding.defectName || '–'} · Qty defect: {finding.qty ?? '–'}
                             </p>
+                            {finding.improvementNotes && (
+                              <p className="mt-0.5">
+                                Keterangan Improvement: {finding.improvementNotes}
+                              </p>
+                            )}
                             <PhotoGallery
                               photos={finding.photos}
                               label={`Foto defect ${finding.defectName || 'temuan'}`}
+                            />
+                            <PhotoGallery
+                              photos={finding.improvementPhotos ?? []}
+                              label={`Foto improvement ${finding.defectName || 'temuan'}`}
                             />
                           </li>
                         ))}
@@ -382,11 +697,27 @@ function CellDetail({
             <ul>
               {cell.items.map((item) => (
                 <ItemEditor
-                  key={`${item.id}:${item.result}:${item.remarks}:${item.supervisor}`}
+                  key={`${item.id}:${item.result}:${item.remarks}:${item.supervisor}:${item.improvementNotes ?? ''}`}
                   item={item}
+                  photoBusy={photoBusy}
                   onSave={(change) => changeItem.mutate({ itemId: item.id, change })}
                   onSaveFinding={(findingId, change) =>
                     changeFinding.mutate({ findingId, change })
+                  }
+                  onUploadItemPhoto={(kind, file) =>
+                    uploadPhoto.mutate({ url: `/admin/items/${item.id}/photos?kind=${kind}`, file })
+                  }
+                  onRemoveItemPhoto={(photoId) =>
+                    deletePhoto.mutate(`/admin/item-photos/${photoId}`)
+                  }
+                  onUploadFindingPhoto={(findingId, kind, file) =>
+                    uploadPhoto.mutate({
+                      url: `/admin/findings/${findingId}/photos?kind=${kind}`,
+                      file,
+                    })
+                  }
+                  onRemoveFindingPhoto={(photoId) =>
+                    deletePhoto.mutate(`/admin/photos/${photoId}`)
                   }
                 />
               ))}
@@ -406,7 +737,7 @@ type SortField =
   | 'cell'
   | 'nik'
   | 'rqc'
-  | 'po'
+  | 'model'
   | 'ok'
   | 'notOk'
   | 'na'
@@ -419,7 +750,7 @@ const TABLE_COLUMNS: { key: SortField; label: string }[] = [
   { key: 'cell', label: 'Cell' },
   { key: 'nik', label: 'NIK' },
   { key: 'rqc', label: 'RQC' },
-  { key: 'po', label: 'PO' },
+  { key: 'model', label: 'Model' },
   { key: 'ok', label: 'OK' },
   { key: 'notOk', label: 'Not OK' },
   { key: 'na', label: 'NA' },
@@ -433,7 +764,7 @@ const COLUMN_FILTER_PARAMS: Record<SortField, string> = {
   cell: 'filterCell',
   nik: 'filterNik',
   rqc: 'filterRqc',
-  po: 'filterPo',
+  model: 'filterModel',
   ok: 'filterOk',
   notOk: 'filterNotOk',
   na: 'filterNa',
@@ -443,6 +774,8 @@ const COLUMN_FILTER_PARAMS: Record<SortField, string> = {
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100];
 
 export function ChecklistsPage() {
+  const me = useMe();
+  const canEdit = me.data?.role !== 'SPV';
   const [filters, setFilters] = useState({ from: '', to: '', factory: '', status: 'all', q: '' });
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
@@ -454,7 +787,7 @@ export function ChecklistsPage() {
     cell: null,
     nik: null,
     rqc: null,
-    po: null,
+    model: null,
     ok: null,
     notOk: null,
     na: null,
@@ -592,7 +925,7 @@ export function ChecklistsPage() {
     <section className="space-y-4">
       <div className="flex flex-wrap items-end gap-3">
         <h2 className="mr-auto text-xl font-bold">Data Checklist</h2>
-        {selectedIds.size > 0 && (
+        {canEdit && selectedIds.size > 0 && (
           <Button
             variant="outline"
             className="text-fail"
@@ -613,7 +946,8 @@ export function ChecklistsPage() {
         </Button>
       </div>
 
-      <div className="border-line bg-surface flex flex-wrap items-center gap-3 rounded-xl border p-3 text-sm">
+      {canEdit && (
+        <div className="border-line bg-surface flex flex-wrap items-center gap-3 rounded-xl border p-3 text-sm">
         <span className="font-semibold">Import Checklist (CSV / Excel)</span>
         <input
           ref={importInputRef}
@@ -633,7 +967,8 @@ export function ChecklistsPage() {
           <a href={exportUrl('cells-template', { format: 'csv' })}>Template CSV</a>
         </Button>
         {importChecklist.isPending && <span className="text-muted">Mengimpor…</span>}
-      </div>
+        </div>
+      )}
 
       <div className="border-line bg-surface grid gap-3 rounded-xl border p-3 sm:grid-cols-5">
         <div>
@@ -693,7 +1028,7 @@ export function ChecklistsPage() {
         </div>
         <div>
           <label htmlFor="f-q" className={labelClass}>
-            NIK / nama / PO
+            NIK / nama / Model
           </label>
           <input
             id="f-q"
@@ -728,6 +1063,7 @@ export function ChecklistsPage() {
           key={openCell.id}
           id={openCell.id}
           mode={openCell.mode}
+          canEdit={canEdit}
           onClose={() => {
             setOpenCell(null);
             setPage(1);
@@ -742,15 +1078,17 @@ export function ChecklistsPage() {
         <table className="w-full text-left text-sm">
           <thead className="bg-canvas text-muted text-xs uppercase">
             <tr>
-              <th className="w-10 px-3 py-2">
-                <input
-                  ref={pageCheckboxRef}
-                  type="checkbox"
-                  aria-label="Pilih semua pada halaman"
-                  checked={allVisibleSelected}
-                  onChange={togglePageSelection}
-                />
-              </th>
+              {canEdit && (
+                <th className="w-10 px-3 py-2">
+                  <input
+                    ref={pageCheckboxRef}
+                    type="checkbox"
+                    aria-label="Pilih semua pada halaman"
+                    checked={allVisibleSelected}
+                    onChange={togglePageSelection}
+                  />
+                </th>
+              )}
               {TABLE_COLUMNS.map(({ key, label }) => (
                 <th
                   key={key}
@@ -841,41 +1179,43 @@ export function ChecklistsPage() {
           <tbody className="divide-line divide-y">
             {list.isPending && (
               <tr>
-                <td className="text-muted px-3 py-4" colSpan={TABLE_COLUMNS.length + 2}>
+                <td className="text-muted px-3 py-4" colSpan={TABLE_COLUMNS.length + (canEdit ? 2 : 1)}>
                   Memuat…
                 </td>
               </tr>
             )}
             {!list.isPending && rows.length === 0 && (
               <tr>
-                <td className="text-muted px-3 py-4" colSpan={TABLE_COLUMNS.length + 2}>
+                <td className="text-muted px-3 py-4" colSpan={TABLE_COLUMNS.length + (canEdit ? 2 : 1)}>
                   Tidak ada data.
                 </td>
               </tr>
             )}
             {rows.map((row) => (
               <tr key={row.id} className={row.id === openCell?.id ? 'bg-accent-soft' : undefined}>
-                <td className="px-3 py-2">
-                  <input
-                    type="checkbox"
-                    aria-label={`Pilih ${row.factory} · ${row.cell} · ${row.date}`}
-                    checked={selectedIds.has(row.id)}
-                    onChange={() =>
-                      setSelectedIds((current) => {
-                        const next = new Set(current);
-                        if (next.has(row.id)) next.delete(row.id);
-                        else next.add(row.id);
-                        return next;
-                      })
-                    }
-                  />
-                </td>
+                {canEdit && (
+                  <td className="px-3 py-2">
+                    <input
+                      type="checkbox"
+                      aria-label={`Pilih ${row.factory} · ${row.cell} · ${row.date}`}
+                      checked={selectedIds.has(row.id)}
+                      onChange={() =>
+                        setSelectedIds((current) => {
+                          const next = new Set(current);
+                          if (next.has(row.id)) next.delete(row.id);
+                          else next.add(row.id);
+                          return next;
+                        })
+                      }
+                    />
+                  </td>
+                )}
                 <td className="px-3 py-2 whitespace-nowrap">{row.date}</td>
                 <td className="px-3 py-2 whitespace-nowrap">{row.factory}</td>
                 <td className="px-3 py-2 whitespace-nowrap">{row.cell}</td>
                 <td className="px-3 py-2">{row.nik}</td>
                 <td className="px-3 py-2">{row.rqc}</td>
-                <td className="px-3 py-2">{row.poNumber || '–'}</td>
+                <td className="px-3 py-2">{row.model || '–'}</td>
                 <td className="text-ok px-3 py-2 font-semibold">{row.ok}</td>
                 <td className="text-fail px-3 py-2 font-semibold">{row.notOk}</td>
                 <td className="px-3 py-2">{row.na}</td>
@@ -892,11 +1232,13 @@ export function ChecklistsPage() {
                     >
                       Lihat
                     </AdminActionButton>
-                    <AdminActionButton
-                      onClick={() => setOpenCell({ id: row.id, mode: 'edit' })}
-                    >
-                      Edit
-                    </AdminActionButton>
+                    {canEdit && (
+                      <AdminActionButton
+                        onClick={() => setOpenCell({ id: row.id, mode: 'edit' })}
+                      >
+                        Edit
+                      </AdminActionButton>
+                    )}
                   </div>
                 </td>
               </tr>

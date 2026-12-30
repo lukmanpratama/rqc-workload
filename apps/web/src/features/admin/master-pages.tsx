@@ -10,6 +10,7 @@ export function PoMasterPage() {
       title="Master PO"
       path="po-masters"
       exportPath="po-masters-export"
+      serverPaged
       importable
       note="Kolom CSV: PO, ARTIKEL, MODEL, DESTINATION, CELL, FACTORY. Satu PO bisa punya beberapa Article."
       blank={{
@@ -40,19 +41,45 @@ export function PoMasterPage() {
         { name: 'factoryCode', label: 'Factory (mis. F2)', maxLength: 10 },
       ]}
       columns={[
-        { header: 'PO', sortKey: 'poNumber', value: (row) => row.poNumber, cell: (row) => row.poNumber },
-        { header: 'Article', sortKey: 'article', value: (row) => row.article, cell: (row) => row.article },
-        { header: 'Model', sortKey: 'model', value: (row) => row.model, cell: (row) => row.model },
+        {
+          header: 'PO',
+          sortKey: 'poNumber',
+          filterParam: 'filterPo',
+          value: (row) => row.poNumber,
+          cell: (row) => row.poNumber,
+        },
+        {
+          header: 'Article',
+          sortKey: 'article',
+          filterParam: 'filterArticle',
+          value: (row) => row.article,
+          cell: (row) => row.article,
+        },
+        {
+          header: 'Model',
+          sortKey: 'model',
+          filterParam: 'filterModel',
+          value: (row) => row.model,
+          cell: (row) => row.model,
+        },
         {
           header: 'Destination',
           sortKey: 'destination',
+          filterParam: 'filterDestination',
           value: (row) => row.destination,
           cell: (row) => row.destination,
         },
-        { header: 'Cell', sortKey: 'cellCode', value: (row) => row.cellCode, cell: (row) => row.cellCode },
+        {
+          header: 'Cell',
+          sortKey: 'cellCode',
+          filterParam: 'filterCell',
+          value: (row) => row.cellCode,
+          cell: (row) => row.cellCode,
+        },
         {
           header: 'Factory',
           sortKey: 'factoryCode',
+          filterParam: 'filterFactory',
           value: (row) => row.factoryCode,
           cell: (row) => row.factoryCode,
         },

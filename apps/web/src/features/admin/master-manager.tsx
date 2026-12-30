@@ -1,9 +1,18 @@
-import { type FormEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import {
+  type FormEvent,
+  type ReactNode,
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { createPortal } from 'react-dom';
 
 import { inputClass, labelClass } from '@/components/forms/field-styles';
 import { Button } from '@/components/ui/button';
-import { errorMessage } from '@/lib/api-client';
+import { apiRequest, errorMessage } from '@/lib/api-client';
 
 import {
   adminApi,
@@ -32,6 +41,7 @@ export interface Column<T> {
   header: string;
   cell: (row: T) => ReactNode;
   sortKey: string;
+  filterParam?: string;
   value: (row: T) => string | number | boolean;
 }
 
@@ -49,6 +59,8 @@ interface Props<T extends Row> {
   toForm: (row: T) => FormValues;
   /** false: API mengembalikan seluruh daftar tanpa halaman (mis. Point SOP). */
   paged?: boolean;
+  /** true: search, sort, filter, dan pagination dijalankan di server tanpa memuat semua baris sekaligus. */
+  serverPaged?: boolean;
   exportPath?: string;
   importable?: boolean;
   describe: (row: T) => string;
@@ -411,6 +423,7 @@ export function MasterManager<T extends Row>({
   blank,
   toForm,
   paged = true,
+  serverPaged = false,
   exportPath,
   importable = false,
   describe,
@@ -437,13 +450,52 @@ export function MasterManager<T extends Row>({
   const pageCheckboxRef = useRef<HTMLInputElement>(null);
   const [importMode, setImportMode] = useState<'append' | 'replace'>('append');
 
-  const allRows = useAdminAll<T>(path, paged);
-  const previewPage = useAdminPage<T>(path, { page: 1, limit: pageSize }, paged);
-  const sourceRows = allRows.data ?? previewPage.data?.items ?? [];
+  const deferredSearch = useDeferredValue(search.trim());
+  const serverFilterParams = serverPaged
+    ? Object.fromEntries(
+        columns.flatMap((col) => {
+          const selected = columnFilters[col.sortKey];
+          if (!col.filterParam || selected == null) return [];
+          return [[col.filterParam, JSON.stringify(selected)]];
+        }),
+      )
+    : {};
+
+  const allRows = useAdminAll<T>(path, paged, !serverPaged);
+  const previewPage = useAdminPage<T>(
+    path,
+    {
+      page,
+      limit: pageSize,
+      ...(deferredSearch ? { q: deferredSearch } : {}),
+      ...(sort.sortBy ? { sortBy: sort.sortBy, sortOrder: sort.sortOrder } : {}),
+      ...serverFilterParams,
+    },
+    serverPaged || (paged && !allRows.data),
+  );
+  const facetQuery = useQuery({
+    queryKey: ['admin', path, 'facets', openFilterKey, deferredSearch],
+    enabled: serverPaged && openFilterKey !== null,
+    staleTime: 30_000,
+    queryFn: async ({ signal }) => {
+      const sp = new URLSearchParams({ field: openFilterKey ?? '' });
+      if (deferredSearch) sp.set('q', deferredSearch);
+      return (await apiRequest<FilterOption[]>(`/admin/${path}/facets?${sp}`, { signal })).data;
+    },
+  });
+  const sourceRows = serverPaged
+    ? (previewPage.data?.items ?? [])
+    : (allRows.data ?? previewPage.data?.items ?? []);
   const filterOptions = new Map(
     columns.map((column) => {
+      if (serverPaged) {
+        return [
+          column.sortKey,
+          openFilterKey === column.sortKey ? (facetQuery.data ?? []) : [],
+        ];
+      }
       const counts = new Map<string, number>();
-      for (const row of allRows.data ?? []) {
+      for (const row of sourceRows) {
         const value = String(column.value(row));
         counts.set(value, (counts.get(value) ?? 0) + 1);
       }
@@ -457,40 +509,46 @@ export function MasterManager<T extends Row>({
       ];
     }),
   );
-  const filteredRows = sourceRows.filter((row) => {
-    const searchText = search.trim().toLocaleLowerCase();
-    if (
-      searchText &&
-      !columns.some((column) =>
-        String(column.value(row)).toLocaleLowerCase().includes(searchText),
-      )
-    ) {
-      return false;
-    }
-    return columns.every((column) => {
-      const selectedValues = columnFilters[column.sortKey];
-      return selectedValues == null || selectedValues.includes(String(column.value(row)));
-    });
-  });
-  const sortedRows = [...filteredRows].sort((a, b) => {
-    const column = columns.find((item) => item.sortKey === sort.sortBy);
-    if (!column) return 0;
-    const left = column.value(a);
-    const right = column.value(b);
-    const order =
-      typeof left === 'number' && typeof right === 'number'
-        ? left - right
-        : String(left).localeCompare(String(right), undefined, {
-            numeric: true,
-            sensitivity: 'base',
-          });
-    return sort.sortOrder === 'asc' ? order : -order;
-  });
-  const totalPages = Math.ceil(sortedRows.length / pageSize);
-  const rows = sortedRows.slice((page - 1) * pageSize, page * pageSize);
+  const hasAll = !serverPaged && allRows.data !== undefined;
+  const filteredRows = hasAll
+    ? sourceRows.filter((row) => {
+        const searchText = search.trim().toLocaleLowerCase();
+        if (
+          searchText &&
+          !columns.some((column) =>
+            String(column.value(row)).toLocaleLowerCase().includes(searchText),
+          )
+        ) {
+          return false;
+        }
+        return columns.every((column) => {
+          const selectedValues = columnFilters[column.sortKey];
+          return selectedValues == null || selectedValues.includes(String(column.value(row)));
+        });
+      })
+    : sourceRows;
+  const sortedRows = hasAll
+    ? [...filteredRows].sort((a, b) => {
+        const column = columns.find((item) => item.sortKey === sort.sortBy);
+        if (!column) return 0;
+        const left = column.value(a);
+        const right = column.value(b);
+        const order =
+          typeof left === 'number' && typeof right === 'number'
+            ? left - right
+            : String(left).localeCompare(String(right), undefined, {
+                numeric: true,
+                sensitivity: 'base',
+              });
+        return sort.sortOrder === 'asc' ? order : -order;
+      })
+    : filteredRows;
+  const totalCount = hasAll ? sortedRows.length : (previewPage.data?.meta.total ?? sortedRows.length);
+  const totalPages = hasAll
+    ? Math.ceil(sortedRows.length / pageSize)
+    : (previewPage.data?.meta.totalPages ?? 1);
+  const rows = hasAll ? sortedRows.slice((page - 1) * pageSize, page * pageSize) : sortedRows;
   const loading = sourceRows.length === 0 && previewPage.isPending && allRows.isPending;
-  const loadingAll = allRows.isPending;
-  const interactive = allRows.data !== undefined;
   const loadError = allRows.error ?? previewPage.error;
   const allVisibleSelected =
     rows.length > 0 && rows.every((row) => selectedIds.has(String(row.id)));
@@ -630,7 +688,6 @@ export function MasterManager<T extends Row>({
           placeholder="Filter semua kolom…"
           className={`${inputClass} max-w-56`}
           value={search}
-          disabled={!interactive}
           onChange={(event) => {
             setSearch(event.target.value);
             setPage(1);
@@ -641,7 +698,7 @@ export function MasterManager<T extends Row>({
           <Button
             variant="outline"
             className="text-fail"
-            disabled={removeSelected.isPending || !interactive}
+            disabled={removeSelected.isPending}
             onClick={onDeleteSelected}
           >
             {removeSelected.isPending
@@ -712,7 +769,7 @@ export function MasterManager<T extends Row>({
           {errorMessage(error)}
         </p>
       )}
-      {loadingAll && previewPage.data && (
+      {!serverPaged && allRows.isPending && previewPage.data && (
         <p role="status" className="text-muted text-sm">
           Memuat seluruh data untuk filter dan pagination; baris awal ditampilkan sementara.
         </p>
@@ -832,16 +889,16 @@ export function MasterManager<T extends Row>({
                     <button
                       type="button"
                       aria-label={`Urutkan berdasarkan ${column.header}`}
-                      disabled={!interactive}
-                      onClick={() =>
+                      onClick={() => {
                         setSort((current) => ({
                           sortBy: column.sortKey,
                           sortOrder:
                             current.sortBy === column.sortKey && current.sortOrder === 'asc'
                               ? 'desc'
                               : 'asc',
-                        }))
-                      }
+                        }));
+                        setPage(1);
+                      }}
                       className="inline-flex items-center gap-1 hover:text-ink"
                     >
                       {column.header}
@@ -859,7 +916,6 @@ export function MasterManager<T extends Row>({
                     <button
                       type="button"
                       aria-label={`Filter ${column.header}`}
-                      disabled={!interactive}
                       aria-expanded={openFilterKey === column.sortKey}
                       onClick={(event) => {
                         if (openFilterKey === column.sortKey) {
@@ -887,14 +943,14 @@ export function MasterManager<T extends Row>({
                   </div>
                   {openFilterKey === column.sortKey && (
                     <ColumnFilterMenu
-                      key={`${column.sortKey}-${allRows.isPending}`}
+                      key={`${column.sortKey}-${serverPaged ? facetQuery.isPending : allRows.isPending}`}
                       header={column.header}
                       options={filterOptions.get(column.sortKey) ?? []}
                       selectedValues={columnFilters[column.sortKey]}
                       currentSort={sort.sortBy === column.sortKey ? sort.sortOrder : null}
                       anchorElement={openFilterAnchor}
-                      loading={allRows.isPending}
-                      loadError={allRows.error}
+                      loading={serverPaged ? facetQuery.isPending : allRows.isPending}
+                      loadError={serverPaged ? facetQuery.error : allRows.error}
                       onSort={(order) => {
                         setSort({ sortBy: column.sortKey, sortOrder: order });
                         setOpenFilterKey(null);
@@ -950,7 +1006,6 @@ export function MasterManager<T extends Row>({
                       type="checkbox"
                       aria-label={`Pilih ${describe(row)}`}
                       checked={selectedIds.has(String(row.id))}
-                      disabled={!interactive}
                       onChange={() =>
                         setSelectedIds((current) => {
                           const next = new Set(current);
@@ -970,7 +1025,6 @@ export function MasterManager<T extends Row>({
                 <td className="px-3 py-2 text-right whitespace-nowrap">
                   <div className="inline-flex gap-1.5">
                     <AdminActionButton
-                      disabled={!interactive}
                       onClick={() =>
                         setEditing({ mode: 'view', id: row.id, values: toForm(row) })
                       }
@@ -978,7 +1032,6 @@ export function MasterManager<T extends Row>({
                       Lihat
                     </AdminActionButton>
                     <AdminActionButton
-                      disabled={!interactive}
                       onClick={() =>
                         setEditing({ mode: 'edit', id: row.id, values: toForm(row) })
                       }
@@ -988,7 +1041,6 @@ export function MasterManager<T extends Row>({
                     {deletable && (
                       <AdminActionButton
                         tone="danger"
-                        disabled={!interactive}
                         onClick={() => onDelete(row)}
                       >
                         Hapus
@@ -1012,7 +1064,6 @@ export function MasterManager<T extends Row>({
             aria-label="Jumlah data per halaman"
             className={`${inputClass} w-20`}
             value={pageSize}
-            disabled={!interactive}
             onChange={(event) => {
               setPageSize(Number(event.target.value));
               setPage(1);
@@ -1025,11 +1076,11 @@ export function MasterManager<T extends Row>({
             ))}
           </select>
           <span className="text-muted">
-            {loadingAll
+            {loading
               ? 'Memuat data…'
-              : sortedRows.length === 0
-              ? '0 data'
-              : `${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, sortedRows.length)} dari ${sortedRows.length} data`}
+              : totalCount === 0
+                ? '0 data'
+                : `${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, totalCount)} dari ${totalCount} data`}
           </span>
         </div>
         <div className="flex items-center gap-2">
@@ -1038,14 +1089,14 @@ export function MasterManager<T extends Row>({
           </span>
           <Button
             variant="outline"
-            disabled={!interactive || page <= 1}
+            disabled={page <= 1}
             onClick={() => setPage(page - 1)}
           >
             Sebelumnya
           </Button>
           <Button
             variant="outline"
-            disabled={!interactive || page >= totalPages}
+            disabled={page >= totalPages}
             onClick={() => setPage(page + 1)}
           >
             Berikutnya

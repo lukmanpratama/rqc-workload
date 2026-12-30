@@ -21,13 +21,15 @@ import type {
   AdminListQuery,
   DefectMasterInput,
   ImportQuery,
+  PoFacetQuery,
+  PoListQuery,
   PoMasterInput,
   PointInput,
   UserCreateInput,
   UserUpdateInput,
 } from '@rqc/validation';
 import { ConfigService } from '@nestjs/config';
-import { and, asc, count, desc, eq, ilike, or, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 
 import type { Env } from '../../config/env.validation.js';
 import { PaginatedResult } from '../../common/paginated-result.js';
@@ -290,17 +292,31 @@ export class AdminMastersService implements OnApplicationBootstrap {
     limit,
     sortBy,
     sortOrder,
-  }: AdminListQuery): Promise<PaginatedResult<PoMasterDto>> {
-    const where = q
-      ? or(
-          ilike(poMasters.poNumber, like(q)),
-          ilike(poMasters.article, like(q)),
-          ilike(poMasters.model, like(q)),
-          ilike(poMasters.destination, like(q)),
-          ilike(poMasters.cellCode, like(q)),
-          ilike(poMasters.factoryCode, like(q)),
-        )
-      : undefined;
+    filterPo,
+    filterArticle,
+    filterModel,
+    filterDestination,
+    filterCell,
+    filterFactory,
+  }: PoListQuery): Promise<PaginatedResult<PoMasterDto>> {
+    const where = and(
+      q
+        ? or(
+            ilike(poMasters.poNumber, like(q)),
+            ilike(poMasters.article, like(q)),
+            ilike(poMasters.model, like(q)),
+            ilike(poMasters.destination, like(q)),
+            ilike(poMasters.cellCode, like(q)),
+            ilike(poMasters.factoryCode, like(q)),
+          )
+        : undefined,
+      filterPo.length > 0 ? inArray(poMasters.poNumber, filterPo) : undefined,
+      filterArticle.length > 0 ? inArray(poMasters.article, filterArticle) : undefined,
+      filterModel.length > 0 ? inArray(poMasters.model, filterModel) : undefined,
+      filterDestination.length > 0 ? inArray(poMasters.destination, filterDestination) : undefined,
+      filterCell.length > 0 ? inArray(poMasters.cellCode, filterCell) : undefined,
+      filterFactory.length > 0 ? inArray(poMasters.factoryCode, filterFactory) : undefined,
+    );
     const sortColumn =
       sortBy === 'article'
         ? poMasters.article
@@ -326,6 +342,38 @@ export class AdminMastersService implements OnApplicationBootstrap {
       .limit(limit)
       .offset((page - 1) * limit);
     return new PaginatedResult(items, page, limit, total?.value ?? 0);
+  }
+
+  async poFacets({
+    q,
+    field,
+  }: PoFacetQuery): Promise<{ value: string; count: number }[]> {
+    const column = {
+      poNumber: poMasters.poNumber,
+      article: poMasters.article,
+      model: poMasters.model,
+      destination: poMasters.destination,
+      cellCode: poMasters.cellCode,
+      factoryCode: poMasters.factoryCode,
+    }[field];
+    const where = q
+      ? or(
+          ilike(poMasters.poNumber, like(q)),
+          ilike(poMasters.article, like(q)),
+          ilike(poMasters.model, like(q)),
+          ilike(poMasters.destination, like(q)),
+          ilike(poMasters.cellCode, like(q)),
+          ilike(poMasters.factoryCode, like(q)),
+        )
+      : undefined;
+    const rows = await this.db
+      .select({ value: column, count: count() })
+      .from(poMasters)
+      .where(where)
+      .groupBy(column)
+      .orderBy(asc(column))
+      .limit(500);
+    return rows.map((row) => ({ value: String(row.value), count: row.count }));
   }
 
   async poCreate(input: PoMasterInput): Promise<PoMasterDto> {

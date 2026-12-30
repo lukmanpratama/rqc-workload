@@ -23,6 +23,7 @@ import { Button } from '@/components/ui/button';
 import { exportUrl } from '@/features/admin/admin-api';
 import { AdminActionButton, ModalCloseButton } from '@/features/admin/admin-ui';
 import { ColumnFilterMenu } from '@/features/admin/master-manager';
+import { useMe } from '@/features/auth/use-auth';
 import { apiRequest, apiUrl, errorMessage } from '@/lib/api-client';
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100] as const;
@@ -841,6 +842,8 @@ function CalibrationDialog({
 }
 
 export function MdCalibrationReportPage() {
+  const me = useMe();
+  const canEdit = me.data?.role !== 'SPV';
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [from, setFrom] = useState('');
@@ -1053,7 +1056,7 @@ export function MdCalibrationReportPage() {
             Ringkasan kalibrasi per tanggal dan mesin. Klik Lihat untuk detail per jam.
           </p>
         </div>
-        {selectedIds.size > 0 && (
+        {canEdit && selectedIds.size > 0 && (
           <Button
             variant="outline"
             className="text-fail"
@@ -1063,7 +1066,7 @@ export function MdCalibrationReportPage() {
             {removeSelected.isPending ? 'Menghapus…' : `Hapus dipilih (${selectedIds.size})`}
           </Button>
         )}
-        <Button onClick={() => setModal({ mode: 'create' })}>+ Tambah</Button>
+        {canEdit && <Button onClick={() => setModal({ mode: 'create' })}>+ Tambah</Button>}
         <Button asChild variant="outline">
           <a
             href={exportUrl('md-calibrations/export', {
@@ -1231,15 +1234,17 @@ export function MdCalibrationReportPage() {
         <table className="w-full min-w-[1150px] border-collapse text-left text-sm">
           <thead className="bg-canvas text-muted">
             <tr>
-              <th className="border-line w-10 border-b px-3 py-3">
-                <input
-                  ref={pageCheckboxRef}
-                  type="checkbox"
-                  aria-label="Pilih semua pada halaman"
-                  checked={allVisibleSelected}
-                  onChange={togglePageSelection}
-                />
-              </th>
+              {canEdit && (
+                <th className="border-line w-10 border-b px-3 py-3">
+                  <input
+                    ref={pageCheckboxRef}
+                    type="checkbox"
+                    aria-label="Pilih semua pada halaman"
+                    checked={allVisibleSelected}
+                    onChange={togglePageSelection}
+                  />
+                </th>
+              )}
               {FILTERABLE_COLUMNS.map(({ key, label }) => (
                 <th
                   key={key}
@@ -1416,35 +1421,37 @@ export function MdCalibrationReportPage() {
           <tbody>
             {report.isPending && (
               <tr>
-                <td colSpan={12} className="text-muted px-3 py-8 text-center">
+                <td colSpan={canEdit ? 12 : 11} className="text-muted px-3 py-8 text-center">
                   Memuat data kalibrasi…
                 </td>
               </tr>
             )}
             {!report.isPending && rows.length === 0 && (
               <tr>
-                <td colSpan={12} className="text-muted px-3 py-8 text-center">
+                <td colSpan={canEdit ? 12 : 11} className="text-muted px-3 py-8 text-center">
                   Tidak ada data kalibrasi.
                 </td>
               </tr>
             )}
             {rows.map((item) => (
               <tr key={item.id} className="border-line border-b align-top last:border-0">
-                <td className="px-3 py-3">
-                  <input
-                    type="checkbox"
-                    aria-label={`Pilih ${item.serialNumber} ${item.date}`}
-                    checked={selectedIds.has(item.id)}
-                    onChange={() =>
-                      setSelectedIds((current) => {
-                        const next = new Set(current);
-                        if (next.has(item.id)) next.delete(item.id);
-                        else next.add(item.id);
-                        return next;
-                      })
-                    }
-                  />
-                </td>
+                {canEdit && (
+                  <td className="px-3 py-3">
+                    <input
+                      type="checkbox"
+                      aria-label={`Pilih ${item.serialNumber} ${item.date}`}
+                      checked={selectedIds.has(item.id)}
+                      onChange={() =>
+                        setSelectedIds((current) => {
+                          const next = new Set(current);
+                          if (next.has(item.id)) next.delete(item.id);
+                          else next.add(item.id);
+                          return next;
+                        })
+                      }
+                    />
+                  </td>
+                )}
                 <td className="whitespace-nowrap px-3 py-3">{item.date}</td>
                 <td className="px-3 py-3 font-medium">
                   {item.serialNumber}
@@ -1510,16 +1517,20 @@ export function MdCalibrationReportPage() {
                     <AdminActionButton onClick={() => setModal({ mode: 'view', row: item })}>
                       Lihat
                     </AdminActionButton>
-                    <AdminActionButton onClick={() => setModal({ mode: 'edit', row: item })}>
-                      Ubah
-                    </AdminActionButton>
-                    <AdminActionButton
-                      tone="danger"
-                      disabled={removeOne.isPending}
-                      onClick={() => deleteRow(item)}
-                    >
-                      Hapus
-                    </AdminActionButton>
+                    {canEdit && (
+                      <>
+                        <AdminActionButton onClick={() => setModal({ mode: 'edit', row: item })}>
+                          Ubah
+                        </AdminActionButton>
+                        <AdminActionButton
+                          tone="danger"
+                          disabled={removeOne.isPending}
+                          onClick={() => deleteRow(item)}
+                        >
+                          Hapus
+                        </AdminActionButton>
+                      </>
+                    )}
                   </div>
                 </td>
               </tr>

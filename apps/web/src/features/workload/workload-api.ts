@@ -37,17 +37,17 @@ export const workloadApi = {
   updateCell: (id: string, input: UpdateCellInput) => send('PATCH', `cells/${id}`, input),
   updateItem: (id: string, input: UpdateItemInput) => send('PATCH', `items/${id}`, input),
   addFinding: (itemId: string) => send('POST', `items/${itemId}/findings`),
-  addItemPhoto: (itemId: string, photo: File) => {
+  addItemPhoto: (itemId: string, photo: File, kind: 'FINDING' | 'IMPROVEMENT' = 'FINDING') => {
     const form = new FormData();
     form.set('photo', photo);
-    return send('POST', `items/${itemId}/photos`, form);
+    return send('POST', `items/${itemId}/photos?kind=${kind}`, form);
   },
   updateFinding: (id: string, input: UpdateFindingInput) => send('PATCH', `findings/${id}`, input),
   removeFinding: (id: string) => send('DELETE', `findings/${id}`),
-  addPhoto: (findingId: string, photo: File) => {
+  addPhoto: (findingId: string, photo: File, kind: 'FINDING' | 'IMPROVEMENT' = 'FINDING') => {
     const form = new FormData();
     form.set('photo', photo);
-    return send('POST', `findings/${findingId}/photos`, form);
+    return send('POST', `findings/${findingId}/photos?kind=${kind}`, form);
   },
   removeItemPhoto: (id: string) => send('DELETE', `item-photos/${id}`),
   removePhoto: (id: string) => send('DELETE', `photos/${id}`),

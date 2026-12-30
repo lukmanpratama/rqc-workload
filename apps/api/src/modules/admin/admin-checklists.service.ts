@@ -1,4 +1,10 @@
-import { Inject, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  Inject,
+  Injectable,
+  NotFoundException,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import {
   type AdminCellDetailDto,
   type AdminCellRowDto,
@@ -7,6 +13,8 @@ import {
   type AdminItemDto,
   checklistMenuForArea,
   type ImportResultDto,
+  MAX_PHOTOS_PER_FINDING,
+  MAX_PHOTOS_PER_ITEM,
 } from '@rqc/shared';
 import type {
   AdminBulkFindingsInput,
@@ -30,6 +38,7 @@ import {
   isNotNull,
   isNull,
   lte,
+  ne,
   or,
   type SQL,
   type SQLWrapper,
@@ -72,6 +81,7 @@ type ColumnFilter = Pick<
   | 'filterNik'
   | 'filterRqc'
   | 'filterPo'
+  | 'filterModel'
   | 'filterOk'
   | 'filterNotOk'
   | 'filterNa'
@@ -87,6 +97,7 @@ const FACET_FILTER_KEYS: Record<AdminChecklistFacetQuery['field'], keyof ColumnF
   nik: 'filterNik',
   rqc: 'filterRqc',
   po: 'filterPo',
+  model: 'filterModel',
   ok: 'filterOk',
   notOk: 'filterNotOk',
   na: 'filterNa',
@@ -113,6 +124,7 @@ export class AdminChecklistsService {
             ilike(users.nik, like(filters.q)),
             ilike(users.name, like(filters.q)),
             ilike(dailyCellChecks.poNumber, like(filters.q)),
+            ilike(dailyCellChecks.model, like(filters.q)),
           )
         : undefined,
       matchesAny(
@@ -126,6 +138,10 @@ export class AdminChecklistsService {
       matchesAny(
         sql<string>`case when ${dailyCellChecks.poNumber} = '' then '–' else ${dailyCellChecks.poNumber} end`,
         filters.filterPo,
+      ),
+      matchesAny(
+        sql<string>`case when ${dailyCellChecks.model} = '' then '–' else ${dailyCellChecks.model} end`,
+        filters.filterModel,
       ),
       matchesAny(
         sql<string>`case when ${dailyCellChecks.submittedAt} is null then 'Draft' else 'Terkirim' end`,
@@ -165,6 +181,7 @@ export class AdminChecklistsService {
       nik: users.nik,
       rqc: users.name,
       po: dailyCellChecks.poNumber,
+      model: dailyCellChecks.model,
       ok: this.tally('OK'),
       notOk: this.tally('NOT_OK'),
       na: this.tally('NA'),
@@ -198,6 +215,7 @@ export class AdminChecklistsService {
         nik: users.nik,
         rqc: users.name,
         poNumber: dailyCellChecks.poNumber,
+        model: dailyCellChecks.model,
         submittedAt: dailyCellChecks.submittedAt,
         ok: this.tally('OK'),
         notOk: this.tally('NOT_OK'),
@@ -244,6 +262,7 @@ export class AdminChecklistsService {
     facetQuery[filterKey] = [];
     const status = sql<string>`case when ${dailyCellChecks.submittedAt} is null then 'Draft' else 'Terkirim' end`;
     const po = sql<string>`case when ${dailyCellChecks.poNumber} = '' then '–' else ${dailyCellChecks.poNumber} end`;
+    const model = sql<string>`case when ${dailyCellChecks.model} = '' then '–' else ${dailyCellChecks.model} end`;
     const valueColumns: Record<AdminChecklistFacetQuery['field'], SQLWrapper> = {
       date: dailyChecklists.checklistDate,
       factory: factories.name,
@@ -251,6 +270,7 @@ export class AdminChecklistsService {
       nik: users.nik,
       rqc: users.name,
       po,
+      model,
       ok: this.tally('OK'),
       notOk: this.tally('NOT_OK'),
       na: this.tally('NA'),
@@ -346,6 +366,7 @@ export class AdminChecklistsService {
         result: checklistItems.result,
         remarks: checklistItems.remarks,
         supervisor: checklistItems.supervisor,
+        improvementNotes: checklistItems.improvementNotes,
         findingCount: sql<number>`(select count(*)::int from ${validationFindings} where ${validationFindings.checklistItemId} = ${checklistItems.id})`,
       })
       .from(checklistItems)
@@ -361,6 +382,7 @@ export class AdminChecklistsService {
               itemId: validationFindings.checklistItemId,
               defectName: validationFindings.defectName,
               qty: validationFindings.qty,
+              improvementNotes: validationFindings.improvementNotes,
             })
             .from(validationFindings)
             .where(inArray(validationFindings.checklistItemId, itemIds))
@@ -374,6 +396,7 @@ export class AdminChecklistsService {
             .select({
               id: defectPhotos.id,
               findingId: defectPhotos.validationFindingId,
+              kind: defectPhotos.kind,
             })
             .from(defectPhotos)
             .where(inArray(defectPhotos.validationFindingId, findingIds))
@@ -386,6 +409,7 @@ export class AdminChecklistsService {
             .select({
               id: checklistItemPhotos.id,
               itemId: checklistItemPhotos.checklistItemId,
+              kind: checklistItemPhotos.kind,
             })
             .from(checklistItemPhotos)
             .where(inArray(checklistItemPhotos.checklistItemId, itemIds))
@@ -393,10 +417,12 @@ export class AdminChecklistsService {
         : [];
 
     const photosByFinding = new Map<string, string[]>();
+    const improvementByFinding = new Map<string, string[]>();
     for (const photo of defectPhotoRows) {
-      const list = photosByFinding.get(photo.findingId) ?? [];
+      const target = photo.kind === 'IMPROVEMENT' ? improvementByFinding : photosByFinding;
+      const list = target.get(photo.findingId) ?? [];
       list.push(photo.id);
-      photosByFinding.set(photo.findingId, list);
+      target.set(photo.findingId, list);
     }
 
     const findingsByItem = new Map<string, AdminFindingDto[]>();
@@ -406,21 +432,26 @@ export class AdminChecklistsService {
         id: finding.id,
         defectName: finding.defectName,
         qty: finding.qty,
+        improvementNotes: finding.improvementNotes,
         photos: photosByFinding.get(finding.id) ?? [],
+        improvementPhotos: improvementByFinding.get(finding.id) ?? [],
       });
       findingsByItem.set(finding.itemId, list);
     }
 
     const photosByItem = new Map<string, string[]>();
+    const improvementByItem = new Map<string, string[]>();
     for (const photo of itemPhotoRows) {
-      const list = photosByItem.get(photo.itemId) ?? [];
+      const target = photo.kind === 'IMPROVEMENT' ? improvementByItem : photosByItem;
+      const list = target.get(photo.itemId) ?? [];
       list.push(photo.id);
-      photosByItem.set(photo.itemId, list);
+      target.set(photo.itemId, list);
     }
 
     const itemsWithDetails: AdminItemDto[] = items.map((item) => ({
       ...item,
       photos: photosByItem.get(item.id) ?? [],
+      improvementPhotos: improvementByItem.get(item.id) ?? [],
       findings: findingsByItem.get(item.id) ?? [],
     }));
 
@@ -431,6 +462,7 @@ export class AdminChecklistsService {
     return {
       ...rest,
       cell: cellLabel(cell),
+      cellNumber: cell,
       sent: submittedAt !== null,
       ok: tally('OK'),
       notOk: tally('NOT_OK'),
@@ -448,6 +480,7 @@ export class AdminChecklistsService {
     const result = input.result === undefined ? item.result : input.result;
     const remarks = input.remarks ?? item.remarks;
     const supervisor = input.supervisor ?? item.supervisor;
+    const improvementNotes = input.improvementNotes ?? item.improvementNotes;
     const allowNotes = remarksAllowed(item.type, result);
 
     await this.db
@@ -457,6 +490,7 @@ export class AdminChecklistsService {
         // Remarks dan pengawas hanya berlaku untuk NOT OK pada point standar.
         remarks: allowNotes ? remarks : '',
         supervisor: allowNotes ? supervisor : '',
+        improvementNotes: result === 'NOT_OK' ? improvementNotes : '',
         detailResults: item.details.map(() => result),
       })
       .where(eq(checklistItems.id, itemId));
@@ -470,6 +504,7 @@ export class AdminChecklistsService {
         id: validationFindings.id,
         defectName: validationFindings.defectName,
         qty: validationFindings.qty,
+        improvementNotes: validationFindings.improvementNotes,
         cellCheckId: checklistItems.dailyCellCheckId,
       })
       .from(validationFindings)
@@ -482,18 +517,44 @@ export class AdminChecklistsService {
       .set({
         defectName: input.defectName === undefined ? row.defectName : input.defectName,
         qty: input.qty === undefined ? row.qty : input.qty,
+        improvementNotes:
+          input.improvementNotes === undefined ? row.improvementNotes : input.improvementNotes,
       })
       .where(eq(validationFindings.id, findingId));
 
     return this.detail(row.cellCheckId);
   }
 
+  async removeFinding(findingId: string): Promise<{ id: string }> {
+    const [row] = await this.db
+      .select({ id: validationFindings.id })
+      .from(validationFindings)
+      .where(eq(validationFindings.id, findingId));
+    if (!row) throw new NotFoundException('Defect tidak ditemukan');
+
+    const photos = await this.db
+      .select({ key: defectPhotos.storageKey })
+      .from(defectPhotos)
+      .where(eq(defectPhotos.validationFindingId, findingId));
+    await this.db.delete(validationFindings).where(eq(validationFindings.id, findingId));
+    await this.storage.remove(photos.map((p) => p.key));
+    return { id: findingId };
+  }
+
   async updateCell(cellCheckId: string, input: AdminCellInput): Promise<AdminCellDetailDto> {
-    const [cell] = await this.db
-      .select({ checklistId: dailyCellChecks.dailyChecklistId })
+    const [current] = await this.db
+      .select({
+        checklistId: dailyCellChecks.dailyChecklistId,
+        cellId: dailyCellChecks.cellId,
+        factoryId: cells.factoryId,
+        factoryName: factories.name,
+        cellNumber: cells.number,
+      })
       .from(dailyCellChecks)
+      .innerJoin(cells, eq(cells.id, dailyCellChecks.cellId))
+      .innerJoin(factories, eq(factories.id, cells.factoryId))
       .where(eq(dailyCellChecks.id, cellCheckId));
-    if (!cell) throw new NotFoundException('Cell tidak ditemukan');
+    if (!current) throw new NotFoundException('Cell tidak ditemukan');
 
     await this.db.transaction(async (tx) => {
       if (input.poMasterId !== undefined) {
@@ -512,16 +573,183 @@ export class AdminChecklistsService {
           })
           .where(eq(dailyCellChecks.id, cellCheckId));
       }
+      if (input.factoryName !== undefined || input.cellNumber !== undefined) {
+        const targetFactoryName = input.factoryName ?? current.factoryName;
+        const targetCellNumber = input.cellNumber ?? current.cellNumber;
+        const [factory] = await tx
+          .select({ id: factories.id })
+          .from(factories)
+          .where(eq(factories.name, targetFactoryName));
+        if (!factory) throw new NotFoundException(`Factory "${targetFactoryName}" tidak ditemukan`);
+        await tx
+          .insert(cells)
+          .values({ factoryId: factory.id, number: targetCellNumber })
+          .onConflictDoNothing();
+        const [targetCell] = await tx
+          .select({ id: cells.id })
+          .from(cells)
+          .where(and(eq(cells.factoryId, factory.id), eq(cells.number, targetCellNumber)));
+        if (!targetCell) throw new NotFoundException('Cell tidak ditemukan');
+        if (targetCell.id !== current.cellId) {
+          const [dup] = await tx
+            .select({ id: dailyCellChecks.id })
+            .from(dailyCellChecks)
+            .where(
+              and(
+                eq(dailyCellChecks.dailyChecklistId, current.checklistId),
+                eq(dailyCellChecks.cellId, targetCell.id),
+                ne(dailyCellChecks.id, cellCheckId),
+              ),
+            );
+          if (dup) {
+            throw new ConflictException(
+              `${targetFactoryName} · ${cellLabel(targetCellNumber)} sudah ada di checklist ini`,
+            );
+          }
+          await tx
+            .update(dailyCellChecks)
+            .set({ cellId: targetCell.id })
+            .where(eq(dailyCellChecks.id, cellCheckId));
+        }
+      }
+      if (input.model !== undefined) {
+        await tx
+          .update(dailyCellChecks)
+          .set({ model: input.model })
+          .where(eq(dailyCellChecks.id, cellCheckId));
+      }
       if (input.reopen) {
         await tx
           .update(dailyCellChecks)
           .set({ submittedAt: null })
           .where(eq(dailyCellChecks.id, cellCheckId));
-        await this.refreshStatus(tx, cell.checklistId);
+        await this.refreshStatus(tx, current.checklistId);
       }
     });
 
     return this.detail(cellCheckId);
+  }
+
+  async factoryOptions(): Promise<string[]> {
+    const rows = await this.db.select({ name: factories.name }).from(factories).orderBy(asc(factories.name));
+    return rows.map((r) => r.name);
+  }
+
+  async modelOptions(): Promise<string[]> {
+    const rows = await this.db
+      .selectDistinct({ model: poMasters.model })
+      .from(poMasters)
+      .orderBy(asc(poMasters.model));
+    return rows.map((r) => r.model).filter(Boolean);
+  }
+
+  async addItemPhoto(
+    itemId: string,
+    data: Buffer,
+    kind: 'FINDING' | 'IMPROVEMENT' = 'FINDING',
+  ): Promise<AdminCellDetailDto> {
+    const [item] = await this.db
+      .select({ id: checklistItems.id, cellCheckId: checklistItems.dailyCellCheckId })
+      .from(checklistItems)
+      .where(eq(checklistItems.id, itemId));
+    if (!item) throw new NotFoundException('Point tidak ditemukan');
+
+    const existing = await this.db
+      .select({ id: checklistItemPhotos.id })
+      .from(checklistItemPhotos)
+      .where(and(eq(checklistItemPhotos.checklistItemId, itemId), eq(checklistItemPhotos.kind, kind)));
+    if (existing.length >= MAX_PHOTOS_PER_ITEM) {
+      throw new UnprocessableEntityException(`Maksimal ${MAX_PHOTOS_PER_ITEM} foto`);
+    }
+
+    const image = await this.storage.saveImage(data);
+    try {
+      await this.db.insert(checklistItemPhotos).values({
+        checklistItemId: itemId,
+        storageKey: image.key,
+        mimeType: image.mimeType,
+        sizeBytes: image.size,
+        kind,
+      });
+    } catch (error) {
+      await this.storage.remove([image.key]);
+      throw error;
+    }
+    return this.detail(item.cellCheckId);
+  }
+
+  async removeItemPhoto(photoId: string): Promise<AdminCellDetailDto> {
+    const [photo] = await this.db
+      .select({
+        id: checklistItemPhotos.id,
+        key: checklistItemPhotos.storageKey,
+        cellCheckId: checklistItems.dailyCellCheckId,
+      })
+      .from(checklistItemPhotos)
+      .innerJoin(checklistItems, eq(checklistItems.id, checklistItemPhotos.checklistItemId))
+      .where(eq(checklistItemPhotos.id, photoId));
+    if (!photo) throw new NotFoundException('Foto tidak ditemukan');
+
+    await this.db.delete(checklistItemPhotos).where(eq(checklistItemPhotos.id, photoId));
+    await this.storage.remove([photo.key]);
+    return this.detail(photo.cellCheckId);
+  }
+
+  async addFindingPhoto(
+    findingId: string,
+    data: Buffer,
+    kind: 'FINDING' | 'IMPROVEMENT' = 'FINDING',
+  ): Promise<AdminCellDetailDto> {
+    const [finding] = await this.db
+      .select({
+        id: validationFindings.id,
+        cellCheckId: checklistItems.dailyCellCheckId,
+      })
+      .from(validationFindings)
+      .innerJoin(checklistItems, eq(checklistItems.id, validationFindings.checklistItemId))
+      .where(eq(validationFindings.id, findingId));
+    if (!finding) throw new NotFoundException('Defect tidak ditemukan');
+
+    const existing = await this.db
+      .select({ id: defectPhotos.id })
+      .from(defectPhotos)
+      .where(and(eq(defectPhotos.validationFindingId, findingId), eq(defectPhotos.kind, kind)));
+    if (existing.length >= MAX_PHOTOS_PER_FINDING) {
+      throw new UnprocessableEntityException(`Maksimal ${MAX_PHOTOS_PER_FINDING} foto`);
+    }
+
+    const image = await this.storage.saveImage(data);
+    try {
+      await this.db.insert(defectPhotos).values({
+        validationFindingId: findingId,
+        storageKey: image.key,
+        mimeType: image.mimeType,
+        sizeBytes: image.size,
+        kind,
+      });
+    } catch (error) {
+      await this.storage.remove([image.key]);
+      throw error;
+    }
+    return this.detail(finding.cellCheckId);
+  }
+
+  async removeFindingPhoto(photoId: string): Promise<AdminCellDetailDto> {
+    const [photo] = await this.db
+      .select({
+        id: defectPhotos.id,
+        key: defectPhotos.storageKey,
+        cellCheckId: checklistItems.dailyCellCheckId,
+      })
+      .from(defectPhotos)
+      .innerJoin(validationFindings, eq(validationFindings.id, defectPhotos.validationFindingId))
+      .innerJoin(checklistItems, eq(checklistItems.id, validationFindings.checklistItemId))
+      .where(eq(defectPhotos.id, photoId));
+    if (!photo) throw new NotFoundException('Foto tidak ditemukan');
+
+    await this.db.delete(defectPhotos).where(eq(defectPhotos.id, photoId));
+    await this.storage.remove([photo.key]);
+    return this.detail(photo.cellCheckId);
   }
 
   private async refreshStatus(tx: Transaction, checklistId: string): Promise<void> {
@@ -1000,6 +1228,7 @@ export class AdminChecklistsService {
         title: checklistItems.title,
         defectName: validationFindings.defectName,
         qty: validationFindings.qty,
+        improvementNotes: validationFindings.improvementNotes,
       })
       .from(validationFindings)
       .innerJoin(checklistItems, eq(checklistItems.id, validationFindings.checklistItemId))
@@ -1018,16 +1247,22 @@ export class AdminChecklistsService {
       findingIds.length === 0
         ? []
         : await this.db
-            .select({ id: defectPhotos.id, findingId: defectPhotos.validationFindingId })
+            .select({
+              id: defectPhotos.id,
+              findingId: defectPhotos.validationFindingId,
+              kind: defectPhotos.kind,
+            })
             .from(defectPhotos)
             .where(inArray(defectPhotos.validationFindingId, findingIds))
             .orderBy(asc(defectPhotos.createdAt), asc(defectPhotos.id));
 
     const photosByFinding = new Map<string, string[]>();
+    const improvementByFinding = new Map<string, string[]>();
     for (const p of photoRows) {
-      const list = photosByFinding.get(p.findingId) ?? [];
+      const target = p.kind === 'IMPROVEMENT' ? improvementByFinding : photosByFinding;
+      const list = target.get(p.findingId) ?? [];
       list.push(p.id);
-      photosByFinding.set(p.findingId, list);
+      target.set(p.findingId, list);
     }
 
     return new PaginatedResult(
@@ -1035,6 +1270,7 @@ export class AdminChecklistsService {
         ...r,
         cell: cellLabel(r.cell),
         photos: photosByFinding.get(r.id) ?? [],
+        improvementPhotos: improvementByFinding.get(r.id) ?? [],
       })),
       query.page,
       query.limit,
@@ -1104,6 +1340,7 @@ export class AdminChecklistsService {
         title: checklistItems.title,
         defectName: validationFindings.defectName,
         qty: validationFindings.qty,
+        improvementNotes: validationFindings.improvementNotes,
       })
       .from(validationFindings)
       .innerJoin(checklistItems, eq(checklistItems.id, validationFindings.checklistItemId))
@@ -1126,6 +1363,7 @@ export class AdminChecklistsService {
       'POINT SOP',
       'DEFECT NAME',
       'QTY',
+      'KETERANGAN IMPROVEMENT',
     ];
     const data = rows.map((r) => [
       r.date,
@@ -1138,6 +1376,7 @@ export class AdminChecklistsService {
       r.title,
       r.defectName,
       r.qty === null ? '' : String(r.qty),
+      r.improvementNotes,
     ]);
     return { headers, data };
   }
@@ -1158,14 +1397,15 @@ export class AdminChecklistsService {
       'Laporan Temuan Defect RQC',
       headers,
       data,
-      [11, 12, 8, 9, 16, 14, 12, 34, 22, 6],
+      [10, 11, 7, 8, 14, 13, 11, 28, 18, 5, 19],
     );
   }
 
   async bulkUpdateFindings(input: AdminBulkFindingsInput): Promise<{ updated: number }> {
-    const patch: { defectName?: string; qty?: number | null } = {};
+    const patch: { defectName?: string; qty?: number | null; improvementNotes?: string } = {};
     if (input.defectName !== undefined) patch.defectName = input.defectName;
     if (input.qty !== undefined) patch.qty = input.qty;
+    if (input.improvementNotes !== undefined) patch.improvementNotes = input.improvementNotes;
 
     const rows = await this.db
       .update(validationFindings)
